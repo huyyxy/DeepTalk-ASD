@@ -1,16 +1,8 @@
 
 
 
-class ASDInterface:
+class SpeakerDetectorInterface:
     """活动说话者检测核心类"""
-    def __init__(self, **kwargs):
-        """
-        初始化活动说话者检测系统，通过kwargs可以获得device
-        
-        参数:
-            device: 计算设备(cpu或cuda)
-        """
-        pass
     
     def append_video(self, frame_faces, create_time = None):
         """

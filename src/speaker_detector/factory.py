@@ -1,5 +1,5 @@
-from deeptalk_logger import DeepTalkLogger
-from asd_interface import ASDInterface
+from ..deeptalk_logger import DeepTalkLogger
+from .interface import SpeakerDetectorInterface
 import traceback
 import sys
 import os
@@ -7,7 +7,7 @@ import os
 
 logger = DeepTalkLogger(__name__)
 
-class ASDDetectorFactory:
+class SpeakerDetectorFactory:
     def __init__(self, type: str, **kwargs):
         """
         使用指定的 类型创建 图像质量 实例。
@@ -17,15 +17,15 @@ class ASDDetectorFactory:
         self.type = type
         self.kwargs = kwargs
 
-    def asd_detector(self)-> ASDInterface:
+    def speaker_detector(self)-> SpeakerDetectorInterface:
         """
         根据 type 获得图像检测器，。
         
-        :return: ASDInterface 实例
+        :return: SpeakerDetectorInterface 实例
         """
         try:
             if self.type == 'LR-ASD-ONNX':
-                from speaker_detector.lrasd_onnx import LRASDOnnxSpeakerDetector
+                from .lrasd_onnx import LRASDOnnxSpeakerDetector
                 detector = LRASDOnnxSpeakerDetector(**self.kwargs)
                 logger.info("use LR-ASD-ONNX model")
                 return detector

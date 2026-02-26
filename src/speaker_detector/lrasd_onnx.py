@@ -6,13 +6,14 @@ import cv2
 import math
 import python_speech_features
 import onnxruntime as ort
+from .interface import SpeakerDetectorInterface
 
-from deeptalk_logger import DeepTalkLogger
+from ..deeptalk_logger import DeepTalkLogger
 
 logger = DeepTalkLogger(__name__)
 
 
-class LRASDOnnxSpeakerDetector:
+class LRASDOnnxSpeakerDetector(SpeakerDetectorInterface):
     """Active Speaker Detection using LR-ASD ONNX models (pure onnxruntime, no PyTorch).
     
     使用 3 个独立的 ONNX 模型进行推理:
@@ -34,7 +35,7 @@ class LRASDOnnxSpeakerDetector:
         self.video_frame_rate = kwargs.get('video_frame_rate', 25)
         self.audio_sample_rate = kwargs.get('audio_sample_rate', 16000)
         device = kwargs.get('device', 'cpu')
-        onnx_dir = kwargs.get('onnx_dir', 'LR_ASD_ONNX/weights')
+        onnx_dir = kwargs.get('onnx_dir', 'weights')
 
         # 选择 ONNX Runtime provider
         if device == 'cuda':
