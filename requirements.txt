@@ -1,10 +1,10 @@
-dotenv
+python-dotenv
 termcolor
-tornado
 python_speech_features
 numpy==1.26.4
 opencv-python
+onnxruntime
+inspireface
 scipy
-pandas
 tqdm
 sherpa-onnx

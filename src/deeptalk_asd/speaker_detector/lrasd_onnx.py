@@ -136,39 +136,42 @@ class LRASDOnnxSpeakerDetector(SpeakerDetectorInterface):
         self.audio_window = AUDIO_WINDOW  # 音频窗口大小（秒）
         self.audio_stride = AUDIO_STRIDE  # 音频步长（秒）
         self.max_track_age = MAX_TRACK_AGE  # 人脸轨迹过期时间（秒），超过此时间未更新的轨迹将被清理
-        # 帧率降采样：只保留间隔 >= 1/video_frame_rate 的帧，使任意摄像头帧率对齐到模型期望的 25fps
-        self._min_frame_interval = 1.0 / self.video_frame_rate
-        self._last_appended_video_time = {}  # track_id -> 上次写入 video_buffer 的时间戳
+        self._video_time_origin = None
+        self._last_video_slot = {}  # 每条轨迹最近一次写入的模型帧序号
 
     def append_video(self, face_data_list: List[FaceData], create_time: Optional[float] = None):
-        """
-        添加视频帧中已检测的人脸信息。
-
-        按时间戳做帧率降采样：每个 track 只保留间隔 >= 1/video_frame_rate 秒的帧，
-        使高帧率摄像头（如 30fps）输入在 buffer 中等效为 25fps，与模型训练时的音视频对齐一致。
-
-        Args:
-            face_data_list: 当前帧的人脸数据列表 (FaceData)
-            create_time: 帧的创建时间
-        """
+        """按输入时间戳将持续可见的人脸采样到模型的固定帧率。"""
         if create_time is None:
             create_time = time.perf_counter()
+        previous_frame_time = self.last_video_timestamp
         self.last_video_timestamp = create_time
+        self._cleanup_old_tracks(create_time)
+
+        if self._video_time_origin is None:
+            self._video_time_origin = create_time
+        # 用整数帧序号避免逐帧累积误差；容差用于时间戳相减时的浮点舍入。
+        elapsed = create_time - self._video_time_origin
+        slot = math.floor((elapsed + 1e-6) * self.video_frame_rate)
 
         for face_data in face_data_list:
             track_id = face_data.id
-
-            last_ts = self._last_appended_video_time.get(track_id, -float('inf'))
-            if create_time - last_ts < self._min_frame_interval:
+            last_slot = self._last_video_slot.get(track_id)
+            last_seen = self.last_face_timestamps.get(track_id)
+            self.last_face_timestamps[track_id] = create_time
+            if last_slot is not None and slot <= last_slot:
                 continue
-            self._last_appended_video_time[track_id] = create_time
 
             mouth_img = self._extract_mouth_image(face_data)
-            if mouth_img is not None:
-                self.video_buffer[track_id].append((mouth_img, create_time))
-                self.last_face_timestamps[track_id] = create_time
-
-        self._cleanup_old_tracks()
+            if mouth_img is None:
+                continue
+            frames = self.video_buffer[track_id]
+            if last_slot is not None and last_seen == previous_frame_time:
+                # 低帧率输入：只在连续可见的两帧之间补齐模型时间格。
+                for missing_slot in range(last_slot + 1, slot):
+                    timestamp = self._video_time_origin + missing_slot / self.video_frame_rate
+                    frames.append((frames[-1][0], timestamp))
+            frames.append((mouth_img, create_time))
+            self._last_video_slot[track_id] = slot
 
     def append_audio(
         self,
@@ -193,9 +196,8 @@ class LRASDOnnxSpeakerDetector(SpeakerDetectorInterface):
         self.audio_buffer.extend(audio_chunk)
         self.last_audio_timestamp = create_time
 
-    def _cleanup_old_tracks(self):
+    def _cleanup_old_tracks(self, current_time):
         """移除近期未更新且已过期的人脸轨迹。"""
-        current_time = time.perf_counter()
         stale_tracks = [
             track_id for track_id, last_time in self.last_face_timestamps.items()
             if current_time - last_time > self.max_track_age
@@ -205,8 +207,8 @@ class LRASDOnnxSpeakerDetector(SpeakerDetectorInterface):
                 del self.video_buffer[track_id]
             if track_id in self.last_face_timestamps:
                 del self.last_face_timestamps[track_id]
-            if track_id in self._last_appended_video_time:
-                del self._last_appended_video_time[track_id]
+            if track_id in self._last_video_slot:
+                del self._last_video_slot[track_id]
             if track_id in self.voice_profiles:
                 del self.voice_profiles[track_id]
 
@@ -604,7 +606,8 @@ class LRASDOnnxSpeakerDetector(SpeakerDetectorInterface):
         self.audio_buffer.clear()
         self.video_buffer.clear()
         self.last_face_timestamps.clear()
-        self._last_appended_video_time.clear()
+        self._last_video_slot.clear()
+        self._video_time_origin = None
         self.voice_profiles.clear()
         self.last_video_timestamp = 0.0
         self.last_audio_timestamp = 0.0

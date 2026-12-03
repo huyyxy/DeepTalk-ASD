@@ -98,7 +98,7 @@ class InspireFaceDetector(FaceDetectorInterface):
         self.window_face_profiles = deque(maxlen=WINDOWS_FACE_PROFILES_FRAMES)
         self.history_faces = OrderedDict()
         self.face_profiles = {"face_count": 0, "profiles": {}}
-        self.last_update_face_profiles_time = time.perf_counter()
+        self.last_update_face_profiles_time = None
         self.id_mapping = {}
 
     def detect(self, video_frame: VideoFrame) -> list[FaceProfile]:
@@ -111,19 +111,23 @@ class InspireFaceDetector(FaceDetectorInterface):
         返回:
             检测到的人脸列表 (FaceProfile)
         """
-        self._remove_stale_faces()
+        return self.detect_at(video_frame, time.perf_counter())
+
+    def detect_at(self, video_frame: VideoFrame, create_time: float) -> list[FaceProfile]:
+        """按视频时间管理历史轨迹和消失超时。"""
+        self._remove_stale_faces(create_time)
 
         try:
             image_bgr = self._video_frame_to_bgr(video_frame)
-            current_face_profiles = self._detect(image_bgr)
-            self._update_window_face_profiles(current_face_profiles)
+            current_face_profiles = self._detect(image_bgr, create_time)
+            self._update_window_face_profiles(current_face_profiles, create_time)
             profiles: dict = self.face_profiles.get("profiles", {})
             return list(profiles.values())
         except Exception as e:
             traceback.print_exc()
             return []
 
-    def _detect(self, image: np.ndarray) -> dict:
+    def _detect(self, image: np.ndarray, create_time: float) -> dict:
         """检测图像中的人脸并更新人脸信息"""
         faces = self.session.face_detection(image)
         exts = None
@@ -221,7 +225,7 @@ class InspireFaceDetector(FaceDetectorInterface):
 
             current_face_profiles["profiles"][face_id] = profile
             current_face_profiles["face_count"] += 1
-            self._update_history_face(profile)
+            self._update_history_face(profile, create_time)
 
         return current_face_profiles
 
@@ -249,7 +253,7 @@ class InspireFaceDetector(FaceDetectorInterface):
 
     # ---- 历史人脸管理 ----
 
-    def _update_history_face(self, profile: FaceProfile):
+    def _update_history_face(self, profile: FaceProfile, create_time: float):
         """更新或添加新的面部记录到历史中"""
         face_id = profile.id
         if profile.face_continue_frame <= 1:
@@ -258,32 +262,31 @@ class InspireFaceDetector(FaceDetectorInterface):
                 "best_face_embedding": profile.best_face_embedding,
                 "first_appearance_time": profile.first_appearance_time,
                 "appearance_time": profile.appearance_time,
+                "last_seen": create_time,
             }
         elif face_id in self.history_faces:
+            self.history_faces[face_id]["last_seen"] = create_time
             self.history_faces[face_id]["appearance_time"] = profile.appearance_time
             self.history_faces[face_id]["best_face_embedding"] = profile.best_face_embedding
 
-    def _remove_stale_faces(self):
+    def _remove_stale_faces(self, now):
         """移除历史数据中超过一定时间未出现的人脸"""
-        now = time.time()
         for history_id in list(self.history_faces):
-            if now - self.history_faces[history_id]["appearance_time"] >= REMOVE_STALE_FACE_INTERVAL_SECONDS:
+            if now - self.history_faces[history_id]["last_seen"] >= REMOVE_STALE_FACE_INTERVAL_SECONDS:
                 del self.history_faces[history_id]
 
     # ---- 滑动窗口管理 ----
 
-    def _update_window_face_profiles(self, current_face_profiles: dict):
+    def _update_window_face_profiles(self, current_face_profiles: dict, create_time: float):
         """更新滑动窗口中的人脸配置"""
         self.window_face_profiles.append(current_face_profiles)
         if len(self.window_face_profiles) < WINDOWS_FACE_PROFILES_FRAMES:
             this_face_profiles = {"face_count": 0, "profiles": {}}
         else:
             this_face_profiles = self._aggregate_profiles_from_window()
-        if this_face_profiles.get('face_count') > 0:
-            self.last_update_face_profiles_time = time.perf_counter()
-            self.face_profiles = this_face_profiles
-        elif time.perf_counter() - self.last_update_face_profiles_time > FACE_DISAPPEARANCE_INTERVAL_SECONDS:
-            self.last_update_face_profiles_time = time.perf_counter()
+        if (this_face_profiles.get('face_count') or self.last_update_face_profiles_time is None
+                or create_time - self.last_update_face_profiles_time > FACE_DISAPPEARANCE_INTERVAL_SECONDS):
+            self.last_update_face_profiles_time = create_time
             self.face_profiles = this_face_profiles
 
     def _aggregate_profiles_from_window(self) -> dict:

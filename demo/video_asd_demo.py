@@ -109,14 +109,13 @@ class SpeakingStateTracker:
                 best_tid, best_score = tid, score
         self._primary_speaker = best_tid
 
-    def update_speakers(self, speaker_scores: dict):
+    def update_speakers(self, speaker_scores: dict, media_time: float):
         """更新说话者状态（0.5 秒超时）"""
         if not speaker_scores:
             return
-        now = time.perf_counter()
         for track_id, score in speaker_scores.items():
             if score > 0:
-                self._speaking_faces[track_id] = now
+                self._speaking_faces[track_id] = media_time
         self._update_primary(speaker_scores)
 
     def set_persistent_speakers(self, speaker_scores: dict):
@@ -135,7 +134,7 @@ class SpeakingStateTracker:
         """查询当前是否有持久说话人"""
         return len(self._persistent_faces) > 0
 
-    def get_speaking_level(self, track_id: int) -> str:
+    def get_speaking_level(self, track_id: int, media_time: float) -> str:
         """
         获取说话级别：
             'primary'   - 分数最高的说话人（绿色）
@@ -146,10 +145,9 @@ class SpeakingStateTracker:
         if track_id in self._persistent_faces:
             return 'primary' if track_id == self._primary_speaker else 'secondary'
         # 检查超时说话人
-        now = time.perf_counter()
         last_time = self._speaking_faces.get(track_id)
         if last_time is not None:
-            if now - last_time <= self._persist_sec:
+            if media_time - last_time <= self._persist_sec:
                 return 'primary' if track_id == self._primary_speaker else 'secondary'
             else:
                 del self._speaking_faces[track_id]
@@ -292,15 +290,26 @@ def main():
                 break
 
             video_time = frame_idx / fps
-            create_time = process_start + video_time
+
+            # ── 送入视频帧 ──
+            frame_rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
+            h, w, _ = frame_rgb.shape
+            video_frame = VideoFrame(
+                width=w, height=h,
+                type=VideoBufferType.RGB24,
+                data=bytes(frame_rgb),
+            )
+            face_profiles = asd.append_video(video_frame, video_time)
 
             # ── 送入音频块（追赶到当前视频时间） ──
             target_audio_pos = int(video_time * AUDIO_SAMPLE_RATE)
-            while audio_cursor < target_audio_pos and audio_cursor < len(audio_data):
+            while audio_cursor < len(audio_data):
                 chunk_end = min(audio_cursor + AUDIO_CHUNK_SAMPLES, len(audio_data))
+                if chunk_end > target_audio_pos:
+                    break
                 chunk = audio_data[audio_cursor:chunk_end]
 
-                chunk_time = process_start + audio_cursor / AUDIO_SAMPLE_RATE
+                chunk_time = chunk_end / AUDIO_SAMPLE_RATE
                 audio_frame = AudioFrame(
                     data=chunk.tobytes(),
                     sample_rate=AUDIO_SAMPLE_RATE,
@@ -346,7 +355,7 @@ def main():
                     speaker_scores = asd.evaluate(eval_start, eval_end)
                     if speaker_scores:
                         if not confirmed_has_speaker:
-                            state_tracker.update_speakers(speaker_scores)
+                            state_tracker.update_speakers(speaker_scores, chunk_time)
                             print(f"  [{video_time:.2f}s] TURN_END 补充检测: {speaker_scores}")
                         else:
                             print(f"  [{video_time:.2f}s] TURN_END 声纹验证和更新: {speaker_scores}")
@@ -355,20 +364,10 @@ def main():
 
                 audio_cursor = chunk_end
 
-            # ── 送入视频帧 ──
-            frame_rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
-            h, w, _ = frame_rgb.shape
-            video_frame = VideoFrame(
-                width=w, height=h,
-                type=VideoBufferType.RGB24,
-                data=bytes(frame_rgb),
-            )
-            face_profiles = asd.append_video(video_frame, create_time)
-
             # ── 绘制标注：主说话人绿框，次说话人蓝框，不说话红框 ──
             if face_profiles:
                 for profile in face_profiles:
-                    speaking_level = state_tracker.get_speaking_level(profile.id)
+                    speaking_level = state_tracker.get_speaking_level(profile.id, video_time)
                     draw_face_overlay(frame, profile, speaking_level)
 
             writer.write(frame)

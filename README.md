@@ -58,6 +58,7 @@ asd = ASDDetectorFactory().create()
 
 *   **Real-time Camera Demo** (Recommended first choice):
     ```bash
+    pip install ".[realtime]"
     python3 demo/realtime_asd_demo.py
     ```
 *   **Offline Video File Processing**:

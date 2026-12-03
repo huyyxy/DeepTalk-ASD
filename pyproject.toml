@@ -7,19 +7,22 @@ name = "deeptalk-asd"
 version = "0.3.0"
 description = "DeepTalk Active Speaker Detection"
 readme = "README.md"
-requires-python = ">=3.8"
+requires-python = ">=3.9"
 dependencies = [
     "python-dotenv",
     "termcolor",
-    "tornado",
     "python_speech_features",
     "numpy==1.26.4",
     "opencv-python",
+    "onnxruntime",
+    "inspireface",
     "scipy",
-    "pandas",
     "tqdm",
     "sherpa-onnx",
 ]
+
+[project.optional-dependencies]
+realtime = ["pyaudio"]
 
 [project.urls]
 Homepage = "https://github.com/huyyxy/DeepTalk-ASD"

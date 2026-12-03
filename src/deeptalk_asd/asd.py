@@ -62,23 +62,25 @@ class ASD(ASDInterface):
             video_frame: 当前视频帧
             create_time: 此块视频帧的创建时间
         """
-        face_profiles = self._face_detector.detect(video_frame)
-        if face_profiles:
-            face_data_list = [
-                FaceData(
-                    id=p.id,
-                    face_image=p.face_image,
-                    face_rect_x=p.face_rectangle.x,
-                    face_rect_y=p.face_rectangle.y,
-                    face_rect_width=p.face_rectangle.width,
-                    face_rect_height=p.face_rectangle.height,
-                    five_key_points=p.five_key_points,
-                )
-                for p in face_profiles
-                if p.face_image is not None
-            ]
-            if face_data_list:
-                self._speaker_detector.append_video(face_data_list, create_time)
+        detect_at = getattr(self._face_detector, "detect_at", None)
+        if create_time is not None and detect_at is not None:
+            face_profiles = detect_at(video_frame, create_time)
+        else:
+            face_profiles = self._face_detector.detect(video_frame)
+        face_data_list = [
+            FaceData(
+                id=p.id,
+                face_image=p.face_image,
+                face_rect_x=p.face_rectangle.x,
+                face_rect_y=p.face_rectangle.y,
+                face_rect_width=p.face_rectangle.width,
+                face_rect_height=p.face_rectangle.height,
+                five_key_points=p.five_key_points,
+            )
+            for p in face_profiles or []
+            if p.face_image is not None
+        ]
+        self._speaker_detector.append_video(face_data_list, create_time)
         return face_profiles
 
     def append_audio(self, audio_frame: AudioFrame, create_time: float = None) -> Utterance:
@@ -123,3 +125,6 @@ class ASD(ASDInterface):
     def reset(self):
         """重置系统状态"""
         self._speaker_detector.reset()
+        reset_turn = getattr(self._turn_detector, "reset", None)
+        if reset_turn is not None:
+            reset_turn()

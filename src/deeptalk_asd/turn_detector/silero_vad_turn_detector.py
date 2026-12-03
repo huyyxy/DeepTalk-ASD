@@ -54,6 +54,7 @@ class SileroVadTurnDetector(TurnDetectorInterface):
                 超过此值的语音段才被接受（TURN_END），否则被拒绝（TURN_REJECTED）
         """
         self._vad = SileroVAD(model_dir, model_name)
+        self._input_sample_rate = None
         self._vad_threshold = vad_threshold
         self._prefix_padding_ms = prefix_padding_ms
         self._min_voice_duration_ms = min_voice_duration_ms
@@ -83,6 +84,13 @@ class SileroVadTurnDetector(TurnDetectorInterface):
         self._is_confirmed = False
         # 注意: _prefix_buffer 不在此处清空，保持滚动缓冲
 
+    def reset(self):
+        """清空上一条音频流的轮次、前置帧和模型历史。"""
+        self._reset()
+        self._prefix_buffer.clear()
+        self._vad.reset()
+        self._input_sample_rate = None
+
     def detect(self, audio_frame: AudioFrame) -> Utterance:
         """根据输入的音频帧，检测轮次信息
 
@@ -92,6 +100,10 @@ class SileroVadTurnDetector(TurnDetectorInterface):
         Returns:
             Utterance: 轮次检测结果
         """
+        if self._input_sample_rate not in (None, audio_frame.sample_rate):
+            self.reset()
+        self._input_sample_rate = audio_frame.sample_rate
+
         # 计算 VAD 概率
         audio_f32 = np.ctypeslib.as_array(audio_frame.data).astype(np.float32) / 32768.0
         prob = self._vad.prob(audio_f32, sr=audio_frame.sample_rate)

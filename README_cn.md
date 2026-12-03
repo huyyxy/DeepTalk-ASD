@@ -58,6 +58,7 @@ asd = ASDDetectorFactory().create()
 
 *   **实时摄像头演示** (推荐首选):
     ```bash
+    pip install ".[realtime]"
     python3 demo/realtime_asd_demo.py
     ```
 *   **视频文件离线处理**:
