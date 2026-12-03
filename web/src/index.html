@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#10191c">
+  <title data-i18n="title">DeepTalk ASD · 实时说话人检测</title>
+  <link rel="stylesheet" href="./style.css">
+  <link rel="icon" href="data:,">
+</head>
+<body>
+  <header><div class="brand"><i class="brand-mark" aria-hidden="true"></i>DeepTalk <b>ASD</b></div><div class="header-actions"><span class="runtime">ONNX Runtime Web</span><button id="language" type="button" lang="en">English</button></div></header>
+  <main>
+    <h1 data-i18n="heading">实时说话人检测</h1>
+    <p class="intro" data-i18n="intro">同时观察人脸动作和麦克风声音，识别画面中正在说话的人。</p>
+    <div class="workspace">
+      <section class="monitor" data-i18n-aria="liveView" aria-label="实时画面">
+        <div class="bar"><h2 data-i18n="camera">摄像头画面</h2><span id="phase" data-i18n="idle">待机</span></div>
+        <div class="viewport">
+          <div id="frame" hidden><video muted playsinline></video><div id="boxes"></div></div>
+          <div id="empty"><i class="focus" aria-hidden="true"></i><strong data-i18n="cameraOff">摄像头尚未开启</strong><span data-i18n="previewHint">开启检测后，画面将在这里显示</span></div>
+        </div>
+        <div class="legend"><span><i class="key green"></i><span data-i18n="speaking">说话中</span></span><span><i class="key red"></i><span data-i18n="quiet">未说话</span></span></div>
+      </section>
+      <aside>
+        <section class="panel">
+          <h2 data-i18n="controls">检测控制</h2>
+          <button type="button" id="toggle" data-i18n="start">开启检测</button>
+          <p id="status" role="status" data-i18n="permissionHint">首次开启时，请允许访问摄像头和麦克风。</p>
+          <div class="meter-label"><h3 data-i18n="level">麦克风电平</h3><output id="db">— dBFS</output></div>
+          <meter id="meter" min="-60" max="0" value="-60" data-i18n-aria="level" aria-label="麦克风电平"></meter>
+        </section>
+        <section class="panel"><div class="faces-head"><h2 data-i18n="faces">画面中的人脸</h2><output id="count">0</output></div><ul id="people"></ul><p id="no-faces" data-i18n="waiting">等待摄像头画面</p></section>
+      </aside>
+    </div>
+    <footer data-i18n="privacy">音视频仅在此浏览器中处理。停止检测会释放摄像头和麦克风。</footer>
+  </main>
+  <script type="module" src="./app.js"></script>
+</body>
+</html>

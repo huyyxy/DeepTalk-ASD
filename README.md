@@ -34,6 +34,8 @@ The system works through three main sub-components:
 
 ## Quick Start
 
+The [browser demo](web/README.md) runs multi-face active speaker detection locally with a camera and microphone. It uses the repository's three LR-ASD ONNX models and includes a GitHub Pages workflow.
+
 ### 1. Install
 
 ```bash
