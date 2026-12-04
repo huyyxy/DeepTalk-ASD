@@ -1,10 +1,10 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#f6f8fa">
-  <title data-i18n="title">DeepTalk ASD · 实时说话人检测</title>
+  <title data-i18n="title">DeepTalk ASD · Active Speaker Detection</title>
   <link rel="stylesheet" href="./style.css">
   <link rel="icon" href="data:,">
 </head>
@@ -17,22 +17,22 @@
           <span class="brand-name">DeepTalk <b>ASD</b></span>
         </div>
         <span class="brand-divider" aria-hidden="true"></span>
-        <span class="brand-subtitle" data-i18n="heading">实时说话人检测</span>
+        <span class="brand-subtitle" data-i18n="heading">Real-time Active Speaker Detection</span>
       </div>
       <div class="header-actions">
         <span class="runtime">ONNX Runtime Web</span>
         <span class="status-pill" id="phase-pill" data-phase="idle">
           <i class="status-dot" aria-hidden="true"></i>
-          <span id="phase" data-i18n="idle">待机</span>
+          <span id="phase" data-i18n="idle">Standby</span>
         </span>
-        <button id="language" type="button" lang="en">English</button>
+        <button id="language" type="button" lang="zh-CN">中文</button>
       </div>
     </div>
   </header>
 
   <main>
     <div class="workspace">
-      <section class="monitor" data-i18n-aria="liveView" aria-label="实时画面">
+      <section class="monitor" data-i18n-aria="liveView" aria-label="Camera preview">
         <div class="viewport" id="viewport">
           <div id="frame" hidden>
             <video muted playsinline></video>
@@ -43,7 +43,7 @@
             <div class="loading-head">
               <div class="loading-title-row">
                 <i class="loading-spinner" aria-hidden="true"></i>
-                <strong data-i18n="loadingTitle">正在加载本地模型与资源</strong>
+                <strong data-i18n="loadingTitle">Loading local models &amp; resources</strong>
               </div>
               <output id="loading-summary" class="loading-summary">0%</output>
             </div>
@@ -51,7 +51,7 @@
               <div class="loading-fill" id="loading-fill"></div>
             </div>
             <ul id="loading-list" class="loading-list"></ul>
-            <p class="loading-hint" data-i18n="loadingCacheHint">首次加载后将由浏览器缓存，后续启动更快</p>
+            <p class="loading-hint" data-i18n="loadingCacheHint">Cached by your browser after first load for faster starts.</p>
           </div>
           <div id="empty">
             <div class="empty-icon" aria-hidden="true">
@@ -60,25 +60,25 @@
                 <circle cx="12" cy="13" r="3"/>
               </svg>
             </div>
-            <strong data-i18n="cameraOff">摄像头尚未开启</strong>
-            <span data-i18n="previewHint">开启检测后，将实时识别画面中正在说话的人</span>
+            <strong data-i18n="cameraOff">Camera is off</strong>
+            <span data-i18n="previewHint">Start a session to identify who is speaking in real time.</span>
             <button type="button" id="empty-start" class="btn-primary btn-empty">
               <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><polygon points="6,4 20,12 6,20"/></svg>
-              <span data-i18n="start">开启检测</span>
+              <span data-i18n="start">Start Session</span>
             </button>
           </div>
         </div>
         <div class="monitor-foot">
           <div class="legend">
-            <span><i class="key green"></i><span data-i18n="speaking">说话中</span></span>
-            <span><i class="key red"></i><span data-i18n="quiet">未说话</span></span>
+            <span><i class="key green"></i><span data-i18n="speaking">Speaking</span></span>
+            <span><i class="key red"></i><span data-i18n="quiet">Not speaking</span></span>
           </div>
           <div class="privacy-note">
             <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <rect x="3" y="11" width="18" height="11" rx="2" ry="2"/>
               <path d="M7 11V7a5 5 0 0 1 10 0v4"/>
             </svg>
-            <span data-i18n="privacy">音视频仅在本地浏览器处理，停止即释放设备</span>
+            <span data-i18n="privacy">Processed locally in your browser · Camera &amp; mic release on stop</span>
           </div>
         </div>
       </section>
@@ -86,27 +86,27 @@
       <aside class="inspector">
         <section class="panel session-panel">
           <div class="panel-head">
-            <h2 data-i18n="controls">会话与音频</h2>
+            <h2 data-i18n="controls">Audio &amp; Session</h2>
           </div>
           <button type="button" id="toggle" class="btn-primary">
             <span class="btn-icon" id="toggle-icon" aria-hidden="true">
               <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><polygon points="6,4 20,12 6,20"/></svg>
             </span>
-            <span id="toggle-label" data-i18n="start">开启检测</span>
+            <span id="toggle-label" data-i18n="start">Start Session</span>
           </button>
-          <p id="status" role="status" data-i18n="permissionHint">首次开启时，请允许访问摄像头和麦克风。</p>
+          <p id="status" role="status" data-i18n="permissionHint">Your browser will ask to access your camera and microphone.</p>
           <div class="meter-block">
             <div class="meter-label">
-              <h3 data-i18n="level">麦克风电平</h3>
+              <h3 data-i18n="level">Mic level</h3>
               <output id="db">— dBFS</output>
             </div>
-            <div id="meter-bars" class="meter-bars" role="meter" aria-valuemin="-60" aria-valuemax="0" aria-valuenow="-60" data-i18n-aria="level" aria-label="麦克风电平"></div>
+            <div id="meter-bars" class="meter-bars" role="meter" aria-valuemin="-60" aria-valuemax="0" aria-valuenow="-60" data-i18n-aria="level" aria-label="Mic level"></div>
           </div>
         </section>
 
         <section class="panel people-panel">
           <div class="panel-head">
-            <h2 data-i18n="faces">画面中的人脸</h2>
+            <h2 data-i18n="faces">People on camera</h2>
             <output id="count" class="count-badge">0</output>
           </div>
           <ul id="people"></ul>
@@ -117,7 +117,7 @@
               <path d="M22 21v-2a4 4 0 0 0-3-3.87"/>
               <path d="M16 3.13a4 4 0 0 1 0 7.75"/>
             </svg>
-            <p id="no-faces-text" data-i18n="waiting">开启检测后，识别到的人脸将显示在这里</p>
+            <p id="no-faces-text" data-i18n="waiting">Detected speakers will appear here once active.</p>
           </div>
         </section>
       </aside>

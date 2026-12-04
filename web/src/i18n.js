@@ -95,9 +95,9 @@ const messages = {
   }
 };
 
-let language = "zh-CN";
+let language = "en";
 try {
-  if (localStorage.getItem("deeptalk.language") === "en") language = "en";
+  if (localStorage.getItem("deeptalk.language") === "zh-CN") language = "zh-CN";
 } catch { /* Storage may be unavailable in private browsing. */ }
 
 export const t = key => messages[language][key];
