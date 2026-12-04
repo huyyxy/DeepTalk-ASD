@@ -19,7 +19,7 @@ from ..deeptalk_logger import DeepTalkLogger
 VOICEPRINT_FAST_MATCH_THRESHOLD = float(os.getenv("LRASD_VOICEPRINT_FAST_MATCH_THRESHOLD", "0.65"))
 # 声纹分数融合：相似度高于此值认为“声音极度吻合”，会拉高最终分数
 VOICEPRINT_SIMILARITY_HIGH = float(os.getenv("LRASD_VOICEPRINT_SIMILARITY_HIGH", "0.65"))
-# 声纹分数融合：相似度低于此值认为“声音截然不同”（如画外音），会压制最终分数
+# 未被排除的候选人低于此相似度时，按 VOICEPRINT_REJECT_SCALE 缩放 ASD 得分
 VOICEPRINT_SIMILARITY_LOW = float(os.getenv("LRASD_VOICEPRINT_SIMILARITY_LOW", "0.3"))
 # 声纹档案更新时的 EMA 平滑系数（0~1），越大越保留历史声纹
 VOICEPRINT_EMA_ALPHA = float(os.getenv("LRASD_VOICEPRINT_EMA_ALPHA", "0.8"))
@@ -29,7 +29,7 @@ VOICEPRINT_MIN_AUDIO_SEC = float(os.getenv("LRASD_VOICEPRINT_MIN_AUDIO_SEC", "0.
 ASD_CONFIRM_SPEAKING_THRESHOLD = float(os.getenv("LRASD_ASD_CONFIRM_SPEAKING_THRESHOLD", "0.85"))
 # 声纹极度吻合时，最终分数 = max(asd_score, similarity * 此权重)
 VOICEPRINT_BOOST_WEIGHT = float(os.getenv("LRASD_VOICEPRINT_BOOST_WEIGHT", "0.9"))
-# 声纹截然不同时，最终分数 = asd_score * 此系数（压制画外音）
+# 默认系数缩小分数的绝对值；正分候选人的排名可能下降，仍满足 score > 0
 VOICEPRINT_REJECT_SCALE = float(os.getenv("LRASD_VOICEPRINT_REJECT_SCALE", "0.3"))
 # 声纹模棱两可时的混合权重：final_score = asd_score * BLEND_ASD + similarity * BLEND_SIM
 VOICEPRINT_BLEND_ASD = float(os.getenv("LRASD_VOICEPRINT_BLEND_ASD", "0.7"))

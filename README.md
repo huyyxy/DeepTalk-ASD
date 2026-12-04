@@ -10,8 +10,8 @@ DeepTalk-ASD is an efficient Active Speaker Detection (ASD) system. By fusing au
 
 - **Multimodal Fusion**: Deeply integrates face detection, voice activity detection (VAD), audio-visual ASD models, and **Speaker Embeddings**.
 - **Speaker Verification Enhancement (New)**: 
-    - **Feature Fusion**: Weighted fusion of ASD probability and audio speaker similarity to effectively suppress off-screen voice interference.
-    - **Fast Matching**: Supports accelerated determination for tracks with known speaker embeddings, skipping complex calculations.
+    - **Ranking multiple candidates**: When several faces have positive ASD scores, voiceprint similarity can change which speaker ranks first. With the default settings, a similarity in `[0.25, 0.30)` scales the ASD score by `0.3`. For example, `+0.80` becomes `+0.24` and ranks below a candidate at `+0.60`, while still meeting the demos’ speaking threshold of `score > 0`.
+    - **Fast matching and exclusion**: By default, if exactly one enrolled candidate has a similarity above `0.65`, the SDK selects that speaker and assigns negative scores to the other visible candidates. Without a unique match, enrolled candidates with a similarity below `0.25` receive a negative score and skip audiovisual inference.
     - **Automatic Profile Update**: Automatically updates speaker embedding profiles for detected speakers using EMA (Exponential Moving Average).
 - **Modular Design**: 
     - **FaceDetector**: Provides face detection and tracking (currently supports InspireFace).
