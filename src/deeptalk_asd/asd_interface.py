@@ -44,7 +44,7 @@ class ASDInterface:
             start_time: 评估起始时间（time.perf_counter 时间戳），可选
             end_time: 评估结束时间（time.perf_counter 时间戳），可选
             若均提供，则只对该时间范围内的音视频做推理；
-            若时间范围超过缓冲区长度，则回退为使用整个缓冲区。
+            超出缓冲区时只使用仍保留的重叠区间，无重叠时返回空字典。
             若不传，则使用整个缓冲区。
         
         返回:

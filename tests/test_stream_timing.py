@@ -1,4 +1,7 @@
 import unittest
+from concurrent.futures import ThreadPoolExecutor
+from copy import copy
+from threading import Event
 from itertools import cycle
 from pathlib import Path
 from types import SimpleNamespace
@@ -66,6 +69,103 @@ class VideoTimingTests(unittest.TestCase):
                 self.assertIn(7, self.speaker.video_buffer)
                 self.asd.append_video(None, 105.01)
                 self.assertNotIn(7, self.speaker.video_buffer)
+                self.assertNotIn(7, self.speaker.voice_profiles)
+
+    def test_offscreen_voice_expires_from_last_sighting(self):
+        self.faces.detect.return_value = [self.profile]
+        self.asd.append_video(None, 9.0)
+        embedding = np.array([1., 0.])
+        self.speaker.voice_profiles[7] = embedding
+        other = copy(self.profile)
+        other.id = 8
+        self.faces.detect.return_value = [other]
+        self.asd.append_video(None, 11.0)
+        with patch.object(self.speaker, "_extract_current_voice_embedding", return_value=embedding):
+            for end in (12.0, 14.0):
+                self.speaker.append_audio(np.zeros(32000, np.int16), end)
+                scores = self.speaker.evaluate(end - 2, end)
+                self.assertGreater(scores[7], 0)
+                if end == 12.0:
+                    self.assertLess(scores[8], 0)
+            self.speaker.append_audio(np.zeros(480, np.int16), 14.03)
+            self.assertNotIn(7, self.speaker.voice_profiles)
+            self.assertNotIn(7, self.speaker.evaluate(12.03, 14.03))
+
+    def test_long_request_uses_retained_audio_and_visible_timestamps(self):
+        self.faces.detect.return_value = [self.profile]
+        for i in range(750):
+            self.asd.append_video(None, i / 25)
+        self.assertEqual(len(self.speaker.video_buffer[7]), 250)
+        self.assertEqual(self.speaker.video_buffer[7][0][1], 20)
+        self.speaker.append_audio(np.repeat(np.arange(30, dtype=np.int16), 16000), 30)
+        self.assertEqual(self.speaker.evaluate(0, 19), {})
+        self.assertEqual(self.speaker.evaluate(31, 32), {})
+        self.speaker.voice_extractor = None
+        # A late track appears twice, with a gap: its audio must follow both timestamps.
+        self.speaker.video_buffer[8].extend([self.speaker.video_buffer[7][50],
+                                             self.speaker.video_buffer[7][200]])
+        packets = []
+        def mfcc(samples):
+            np.testing.assert_array_equal(samples, np.repeat(np.arange(20, 30), 16000))
+            return np.arange(1000, dtype=np.float32)[:, None]
+        def inference(audio, video, cache):
+            packets.append(audio[:, 0].copy())
+            return np.ones(len(video))
+        with patch.object(self.speaker, "_preprocess_audio", side_effect=mfcc), patch.object(
+            self.speaker, "_run_inference", side_effect=inference
+        ):
+            self.assertEqual(self.speaker.evaluate(0, 30), {7: 1.0, 8: 1.0})
+        np.testing.assert_array_equal(packets[-1], [200, 201, 202, 203, 800, 801, 802, 803])
+
+    def test_audio_frontend_shared_across_tracks_and_window_sizes(self):
+        second = copy(self.profile)
+        second.id = 8
+        self.faces.detect.return_value = [self.profile, second]
+        for i in range(50):
+            self.asd.append_video(None, i / 25)
+        self.speaker.voice_extractor = None
+        self.speaker.append_audio(np.arange(32000, dtype=np.int16), 2)
+        # Distinct sessions, with deterministic per-frame outputs.
+        self.speaker.sess_audio = Mock()
+        self.speaker.sess_visual = Mock()
+        self.speaker.sess_backend = Mock()
+        self.speaker.sess_audio.run.side_effect = lambda _, x: [x['audio_feature'][:, ::4, 0]]
+        self.speaker.sess_visual.run.side_effect = lambda _, x: [x['visual_feature'][:, :, 0, 0]]
+        self.speaker.sess_backend.run.side_effect = lambda _, x: [x['audio_embed'] + x['visual_embed']]
+        scores = self.speaker.evaluate()
+        self.assertEqual(self.speaker.sess_audio.run.call_count, 3)
+        self.assertEqual(self.speaker.sess_visual.run.call_count, 6)
+        run = self.speaker._run_inference
+        with patch.object(self.speaker, "_run_inference", side_effect=lambda a, v, cache: run(a, v, {})):
+            self.assertEqual(self.speaker.evaluate(), scores)
+        self.assertEqual(self.speaker.sess_audio.run.call_count, 9)
+
+    def test_evaluation_cannot_resurrect_expired_or_reset_track(self):
+        for action in ("expire", "reset"):
+            with self.subTest(action=action):
+                self.speaker.reset()
+                self.faces.detect.return_value = [self.profile]
+                self.asd.append_video(None, 1)
+                self.speaker.append_audio(np.zeros(16000, np.int16), 1.5)
+                entered, release = Event(), Event()
+                def slow_score(*args):
+                    entered.set()
+                    self.assertTrue(release.wait(5))
+                    return 1.0
+                with patch.object(self.speaker, "_score_track", side_effect=slow_score), patch.object(
+                    self.speaker, "_extract_current_voice_embedding", return_value=np.ones(2)
+                ), ThreadPoolExecutor(max_workers=1) as pool:
+                    result = pool.submit(self.speaker.evaluate, 0.5, 1.5)
+                    try:
+                        self.assertTrue(entered.wait(5))
+                        if action == "reset":
+                            self.speaker.reset()
+                        # Expire and/or recreate the same numeric ID during inference.
+                        self.asd.append_video(None, 7)
+                        self.speaker.append_audio(np.zeros(480, np.int16), 7)
+                    finally:
+                        release.set()
+                    self.assertEqual(result.result(timeout=5), {})
                 self.assertNotIn(7, self.speaker.voice_profiles)
 
 

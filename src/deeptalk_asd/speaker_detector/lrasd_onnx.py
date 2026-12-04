@@ -2,6 +2,7 @@ import os
 import numpy as np
 from collections import deque, defaultdict
 from typing import List, Optional, Union
+from threading import Lock
 import time
 import cv2
 import math
@@ -122,8 +123,12 @@ class LRASDOnnxSpeakerDetector(SpeakerDetectorInterface):
         )
 
         # 音视频数据缓冲区
-        self.audio_buffer = deque(maxlen=16000 * 10)  # 10秒的音频缓冲区
-        self.video_buffer = defaultdict(list)  # 追踪ID -> (视频帧, 时间戳)列表
+        self._state_lock = Lock()
+        self._evaluation_lock = Lock()
+        self._history_seconds = 10
+        self.audio_buffer = deque(maxlen=audio_sample_rate * self._history_seconds)
+        frame_limit = math.ceil(video_frame_rate * self._history_seconds)
+        self.video_buffer = defaultdict(lambda: deque(maxlen=frame_limit))
         self.last_face_timestamps = {}  # 追踪ID -> 最后一次检测到人脸的时间
         
         # 声纹档案
@@ -143,9 +148,17 @@ class LRASDOnnxSpeakerDetector(SpeakerDetectorInterface):
         """按输入时间戳将持续可见的人脸采样到模型的固定帧率。"""
         if create_time is None:
             create_time = time.perf_counter()
+        with self._state_lock:
+            self._append_video(face_data_list, create_time)
+
+    def _append_video(self, face_data_list, create_time):
         previous_frame_time = self.last_video_timestamp
         self.last_video_timestamp = create_time
         self._cleanup_old_tracks(create_time)
+        cutoff = create_time - self._history_seconds
+        for frames in self.video_buffer.values():
+            while frames and frames[0][1] < cutoff:
+                frames.popleft()
 
         if self._video_time_origin is None:
             self._video_time_origin = create_time
@@ -165,7 +178,7 @@ class LRASDOnnxSpeakerDetector(SpeakerDetectorInterface):
             if mouth_img is None:
                 continue
             frames = self.video_buffer[track_id]
-            if last_slot is not None and last_seen == previous_frame_time:
+            if frames and last_slot is not None and last_seen == previous_frame_time:
                 # 低帧率输入：只在连续可见的两帧之间补齐模型时间格。
                 for missing_slot in range(last_slot + 1, slot):
                     timestamp = self._video_time_origin + missing_slot / self.video_frame_rate
@@ -193,8 +206,10 @@ class LRASDOnnxSpeakerDetector(SpeakerDetectorInterface):
                 logger.warning("音频数据长度不是偶数，可能不是 16-bit PCM")
             audio_chunk = np.frombuffer(audio_chunk, dtype=np.int16)
 
-        self.audio_buffer.extend(audio_chunk)
-        self.last_audio_timestamp = create_time
+        with self._state_lock:
+            self.audio_buffer.extend(audio_chunk)
+            self.last_audio_timestamp = create_time
+            self._cleanup_old_tracks(create_time)
 
     def _cleanup_old_tracks(self, current_time):
         """移除近期未更新且已过期的人脸轨迹。"""
@@ -285,10 +300,8 @@ class LRASDOnnxSpeakerDetector(SpeakerDetectorInterface):
 
         return mouth_crop
 
-    def _preprocess_audio(self, audio_data=None):
+    def _preprocess_audio(self, audio_data):
         """将原始音频缓冲区数据转换为 MFCC 特征。"""
-        if audio_data is None:
-            audio_data = np.array(list(self.audio_buffer), dtype=np.int16)
 
         mfcc = python_speech_features.mfcc(
             audio_data,
@@ -304,7 +317,7 @@ class LRASDOnnxSpeakerDetector(SpeakerDetectorInterface):
         mouth_imgs = [frame[0] for frame in face_frames]
         return np.array(mouth_imgs, dtype=np.float32)
 
-    def _run_inference(self, audio_feature, video_feature):
+    def _run_inference(self, audio_feature, video_feature, audio_cache):
         """
         单次 ONNX 推理（参考 demo_onnx.py 的 run_inference）。
 
@@ -318,7 +331,11 @@ class LRASDOnnxSpeakerDetector(SpeakerDetectorInterface):
         audio_input = audio_feature[np.newaxis, ...]   # (1, T*4, 13)
         visual_input = video_feature[np.newaxis, ...]  # (1, T, 112, 112)
 
-        audio_embed = self.sess_audio.run(None, {"audio_feature": audio_input})[0]
+        # 每次评估内按实际 MFCC 输入复用，区分不同长度的尾窗。
+        key = audio_feature.tobytes()
+        if key not in audio_cache:
+            audio_cache[key] = self.sess_audio.run(None, {"audio_feature": audio_input})[0]
+        audio_embed = audio_cache[key]
         visual_embed = self.sess_visual.run(None, {"visual_feature": visual_input})[0]
         scores = self.sess_backend.run(
             None, {"audio_embed": audio_embed, "visual_embed": visual_embed}
@@ -326,29 +343,32 @@ class LRASDOnnxSpeakerDetector(SpeakerDetectorInterface):
 
         return scores
 
-    def _prepare_audio_features(self, start_time, end_time):
-        """根据时间范围裁切音频缓冲区并提取 MFCC 特征。
-
-        Returns:
-            (audio_features, audio_data, effective_start, effective_end)
-            当时间范围无效或超出缓冲区时，effective_start/effective_end 为 None，
-            audio_data 也为 None（此时使用整个缓冲区提取特征）。
-        """
-        if start_time is not None and end_time is not None:
-            buf_len = len(self.audio_buffer)
-            buffer_duration = buf_len / self.audio_sample_rate
-            buffer_end_time = self.last_audio_timestamp
-            buffer_start_time = buffer_end_time - buffer_duration
-
-            if end_time - start_time <= buffer_duration:
-                effective_start = max(start_time, buffer_start_time)
-                effective_end = min(end_time, buffer_end_time)
-                start_idx = max(0, int((effective_start - buffer_start_time) * self.audio_sample_rate))
-                end_idx = min(buf_len, int((effective_end - buffer_start_time) * self.audio_sample_rate))
-                audio_data = np.array(list(self.audio_buffer)[start_idx:end_idx], dtype=np.int16)
-                return self._preprocess_audio(audio_data), audio_data, effective_start, effective_end
-
-        return self._preprocess_audio(), None, None, None
+    def _snapshot(self, start_time, end_time):
+        """在同一锁内截取音频、对应的视频帧以及轨迹身份。"""
+        if not self.audio_buffer or not self.video_buffer:
+            return None
+        rate = self.audio_sample_rate
+        audio_start = self.last_audio_timestamp - len(self.audio_buffer) / rate
+        start = audio_start if start_time is None else max(audio_start, start_time)
+        end = self.last_audio_timestamp if end_time is None else min(self.last_audio_timestamp, end_time)
+        if start >= end:
+            return None
+        first = round((start - audio_start) * rate)
+        stop = round((end - audio_start) * rate)
+        if first >= stop:
+            return None
+        tracks = {}
+        for tid, buffer in self.video_buffer.items():
+            frames = [(image, ts) for image, ts in buffer if start <= ts < end]
+            # 已建档且尚未过期的人可以只通过声纹匹配。
+            if frames or (tid in self.voice_profiles and buffer and buffer[0][1] < end):
+                # 缓冲对象的身份区分同一 ID 过期后重新建立的轨迹。
+                tracks[tid] = (buffer, frames)
+        if not tracks:
+            return None
+        audio = np.fromiter(self.audio_buffer, dtype=np.int16)[first:stop]
+        profiles = {tid: self.voice_profiles[tid] for tid in tracks if tid in self.voice_profiles}
+        return audio, audio_start + first / rate, tracks, profiles
 
     def _extract_current_voice_embedding(self, audio_data, effective_start, effective_end):
         """从当前音频片段中提取声纹嵌入。
@@ -373,21 +393,21 @@ class LRASDOnnxSpeakerDetector(SpeakerDetectorInterface):
             logger.warning(f"声纹提取失败: {e}")
             return None
 
-    def _try_fast_voiceprint_match(self, current_voice_emb):
+    def _try_fast_voiceprint_match(self, current_voice_emb, profiles, tracks):
         """声纹快速匹配：若仅有唯一 track 匹配，直接返回得分字典。
         同时标记与当前声纹差距特别大的 track，后续跳过其 ASD 计算。
 
         Returns:
-            (fast_scores, skip_track_ids):
+            (fast_scores, skip_track_ids, matched_track_id):
                 fast_scores: dict 或 None — 唯一匹配时返回 {track_id: score}，否则 None
                 skip_track_ids: set — 声纹相似度极低、应跳过 ASD 计算的 track 集合
         """
-        if current_voice_emb is None or not self.voice_profiles:
-            return None, set()
+        if current_voice_emb is None or not profiles:
+            return None, set(), None
 
         matched_tracks = []
         skip_track_ids = set()
-        for tid, profile_emb in self.voice_profiles.items():
+        for tid, profile_emb in profiles.items():
             sim = cosine_similarity(current_voice_emb, profile_emb)
             logger.info(f"[VOICEPRINT-FAST] track={tid}, similarity={sim:.3f}")
             if sim > VOICEPRINT_FAST_MATCH_THRESHOLD:
@@ -397,7 +417,7 @@ class LRASDOnnxSpeakerDetector(SpeakerDetectorInterface):
                 logger.info(f"[VOICEPRINT-FAST] track={tid} 声纹差距过大(sim={sim:.3f}), 跳过ASD计算")
 
         if len(matched_tracks) != 1:
-            return None, skip_track_ids
+            return None, skip_track_ids, None
 
         matched_tid, matched_sim = matched_tracks[0]
         logger.info(f"[VOICEPRINT-FAST] 唯一匹配 track={matched_tid}, "
@@ -405,103 +425,32 @@ class LRASDOnnxSpeakerDetector(SpeakerDetectorInterface):
 
         fast_scores = {
             track_id: (float(matched_sim) if track_id == matched_tid else NON_MATCHED_TRACK_SCORE)
-            for track_id in self.video_buffer
+            for track_id, (_, frames) in tracks.items() if frames or track_id == matched_tid
         }
-        self._update_voice_profile_ema(matched_tid, current_voice_emb)
-        return fast_scores, skip_track_ids
+        return fast_scores, skip_track_ids, matched_tid
 
-    def _get_video_features_for_track(self, face_frames, effective_start, effective_end):
-        """按时间范围过滤人脸帧并转为 numpy 数组。
-
-        Returns:
-            np.ndarray 或 None（无有效帧时返回 None）
-        """
-        if effective_start is not None:
-            filtered = [(f, t) for f, t in face_frames if effective_start <= t <= effective_end]
-            if not filtered:
-                return None
-            return self._preprocess_video(filtered)
-        return self._preprocess_video(face_frames)
-
-    def _multi_duration_inference(self, audio_feat, video_feat, duration_set):
-        """对单个 track 执行多时长滑窗推理并汇总得分。
-
-        Args:
-            audio_feat: 对齐裁切后的 MFCC 特征 (T_a, 13)
-            video_feat: 对齐裁切后的灰度帧 (T_v, 112, 112)
-            duration_set: 需要尝试的窗口时长列表（秒）
-
-        Returns:
-            float 或 None — 多时长平均 ASD 分数
-        """
-        audio_feature_rate = int(1.0 / self.audio_stride)
-        length = min(
-            (audio_feat.shape[0] - audio_feat.shape[0] % 4) / audio_feature_rate,
-            video_feat.shape[0] / self.video_frame_rate,
-        )
-        num_frames = int(round(length * self.video_frame_rate))
-        audio_feat = audio_feat[:int(round(length * audio_feature_rate)), :]
-        video_feat = video_feat[:num_frames, :, :]
-
-        track_all_scores = []
-        for duration in duration_set:
-            scores = self._sliding_window_inference(
-                audio_feat, video_feat, duration, audio_feature_rate
-            )
-            if len(scores) >= num_frames:
-                track_all_scores.append(scores[:num_frames])
-
-        if not track_all_scores:
+    def _score_track(self, features, frames, start, audio_cache):
+        """按人脸帧的时间戳取对应的 MFCC，分别计算 1 秒和 2 秒窗口。"""
+        offsets = np.rint([(ts - start) / self.audio_stride for _, ts in frames]).astype(int)
+        valid = (offsets >= 0) & (offsets + 4 <= len(features))
+        if not valid.any():
             return None
+        selected = [frame for frame, keep in zip(frames, valid) if keep]
+        video = self._preprocess_video(selected)
+        audio = features[offsets[valid, None] + np.arange(4)].reshape(-1, features.shape[1])
 
-        avg_scores = np.round(np.mean(np.array(track_all_scores), axis=0), 1).astype(float)
-        return float(np.mean(avg_scores))
+        by_duration = []
+        for seconds in (1, 2):
+            window = seconds * self.video_frame_rate
+            scores = []
+            for first in range(0, len(video), window):
+                stop = min(first + window, len(video))
+                chunk = self._run_inference(audio[4 * first:4 * stop], video[first:stop], audio_cache)
+                scores.extend(chunk.ravel().tolist())
+            by_duration.append(scores)
+        return float(np.round(np.mean(by_duration, axis=0), 1).mean(dtype=np.float64))
 
-    def _sliding_window_inference(self, audio_feat, video_feat, duration, audio_feature_rate):
-        """在给定时长窗口下对音视频特征执行滑窗推理。
-
-        Returns:
-            list[float]: 每帧的分数
-        """
-        length = min(
-            audio_feat.shape[0] / audio_feature_rate,
-            video_feat.shape[0] / self.video_frame_rate,
-        )
-        batch_size = int(math.ceil(length / duration))
-        scores = []
-
-        for i in range(batch_size):
-            a_start = i * duration * audio_feature_rate
-            a_end = (i + 1) * duration * audio_feature_rate
-            v_start = i * duration * self.video_frame_rate
-            v_end = (i + 1) * duration * self.video_frame_rate
-
-            audio_chunk = audio_feat[a_start:a_end, :]
-            video_chunk = video_feat[v_start:v_end, :, :]
-
-            if audio_chunk.shape[0] == 0 or video_chunk.shape[0] == 0:
-                continue
-
-            actual_v_frames = video_chunk.shape[0]
-            target_a_len = actual_v_frames * 4
-            if audio_chunk.shape[0] < target_a_len:
-                audio_chunk = np.pad(
-                    audio_chunk,
-                    ((0, target_a_len - audio_chunk.shape[0]), (0, 0)),
-                    'wrap',
-                )
-            audio_chunk = audio_chunk[:target_a_len, :]
-
-            t0 = time.perf_counter()
-            chunk_scores = self._run_inference(audio_chunk, video_chunk)
-            elapsed = time.perf_counter() - t0
-            logger.debug(f"[LR-ASD-ONNX] inference chunk cost {elapsed:.3f}s")
-
-            scores.extend(chunk_scores.flatten().tolist())
-
-        return scores
-
-    def _fuse_voiceprint_score(self, asd_score, track_id, current_voice_emb):
+    def _fuse_voiceprint_score(self, asd_score, track_id, current_voice_emb, profile_emb):
         """将 ASD 分数与声纹相似度融合。
 
         Returns:
@@ -510,7 +459,6 @@ class LRASDOnnxSpeakerDetector(SpeakerDetectorInterface):
         if current_voice_emb is None:
             return asd_score
 
-        profile_emb = self.voice_profiles.get(track_id)
         if profile_emb is None:
             return asd_score
 
@@ -542,72 +490,64 @@ class LRASDOnnxSpeakerDetector(SpeakerDetectorInterface):
             start_time: 评估起始时间（time.perf_counter 时间戳），可选
             end_time: 评估结束时间（time.perf_counter 时间戳），可选
             若均提供，则只对该时间范围内的音视频做推理；
-            若时间范围超过缓冲区长度，则回退为使用整个缓冲区。
+            超出缓冲区时只使用仍保留的重叠区间，无重叠时返回空字典。
             若不传，则使用整个缓冲区。
 
         Returns:
             dict: track_id -> average score (正数=说话, 负数=未说话)
         """
-        if not self.audio_buffer or not self.video_buffer:
+        with self._evaluation_lock:
+            return self._evaluate(start_time, end_time)
+
+    def _evaluate(self, start_time, end_time):
+        with self._state_lock:
+            snapshot = self._snapshot(start_time, end_time)
+        if snapshot is None:
             return {}
+        audio, start, tracks, profiles = snapshot
+        embedding = None
+        if start_time is not None and end_time is not None:
+            embedding = self._extract_current_voice_embedding(
+                audio, start, start + len(audio) / self.audio_sample_rate
+            )
+        scores, skipped, matched = self._try_fast_voiceprint_match(embedding, profiles, tracks)
+        updates = []
+        if matched is not None:
+            updates.append(matched)
+        else:
+            features = self._preprocess_audio(audio)
+            audio_cache = {}
+            scores = {}
+            for tid, (_, frames) in tracks.items():
+                if not frames:
+                    continue
+                if tid in skipped:
+                    scores[tid] = NON_MATCHED_TRACK_SCORE
+                    continue
+                score = self._score_track(features, frames, start, audio_cache)
+                if score is None:
+                    scores[tid] = 0.0
+                    continue
+                scores[tid] = self._fuse_voiceprint_score(score, tid, embedding, profiles.get(tid))
+                if embedding is not None and scores[tid] > ASD_CONFIRM_SPEAKING_THRESHOLD:
+                    updates.append(tid)
 
-        # 准备音频特征 — 根据时间范围裁切音频并提取 MFCC
-        audio_features, audio_data, eff_start, eff_end = self._prepare_audio_features(start_time, end_time)
-        # 提取当前声纹嵌入 — 从音频中提取声纹特征
-        current_voice_emb = self._extract_current_voice_embedding(audio_data, eff_start, eff_end)
-
-        # 声纹快速匹配 — 唯一 track 匹配时直接返回；同时收集应跳过 ASD 的 track
-        fast_result, skip_track_ids = self._try_fast_voiceprint_match(current_voice_emb)
-        if fast_result is not None:
-            return fast_result
-
-        duration_set = [1, 2]
-        # duration_set = [1, 2, 4, 6]
-        # duration_set = [1, 2, 3, 4, 5, 6]
-        # duration_set = [1, 1, 1, 2, 2, 2, 3, 3, 4, 5, 6]  # 使结果更可靠
-        all_scores = {}
-
-        for track_id, face_frames in list(self.video_buffer.items()):
-            if not face_frames:
-                continue
-
-            if track_id in skip_track_ids:
-                all_scores[track_id] = NON_MATCHED_TRACK_SCORE
-                logger.info(f"[LR-ASD-ONNX] track={track_id} 声纹差距过大, 跳过ASD推理")
-                continue
-
-            video_features = self._get_video_features_for_track(face_frames, eff_start, eff_end)
-            if video_features is None:
-                continue
-
-            logger.info(f"[LR-ASD-ONNX] track={track_id}, "
-                        f"audio={audio_features.shape}, video={video_features.shape}")
-
-            # 单 track 多时长滑窗推理 — 对每个 track 做 ASD 推理
-            asd_score = self._multi_duration_inference(audio_features, video_features, duration_set)
-            if asd_score is None:
-                all_scores[track_id] = 0.0
-                continue
-
-            # 声纹分数融合 — 将 ASD 分数与声纹相似度融合
-            final_score = self._fuse_voiceprint_score(asd_score, track_id, current_voice_emb)
-
-            if final_score > ASD_CONFIRM_SPEAKING_THRESHOLD and current_voice_emb is not None:
-                # 更新声纹档案 — 确认说话后更新声纹
-                self._update_voice_profile_ema(track_id, current_voice_emb)
-
-            all_scores[track_id] = float(final_score)
-
-        logger.info(f"[LR-ASD-ONNX] allScores => {all_scores}")
-        return all_scores
+        with self._state_lock:
+            live = {tid: score for tid, score in scores.items()
+                    if self.video_buffer.get(tid) is tracks[tid][0]}
+            for tid in updates:
+                if tid in live:
+                    self._update_voice_profile_ema(tid, embedding)
+        return live
 
     def reset(self):
         """重置检测器状态，清空所有缓冲区和档案。"""
-        self.audio_buffer.clear()
-        self.video_buffer.clear()
-        self.last_face_timestamps.clear()
-        self._last_video_slot.clear()
-        self._video_time_origin = None
-        self.voice_profiles.clear()
-        self.last_video_timestamp = 0.0
-        self.last_audio_timestamp = 0.0
+        with self._state_lock:
+            self.audio_buffer.clear()
+            self.video_buffer.clear()
+            self.last_face_timestamps.clear()
+            self._last_video_slot.clear()
+            self._video_time_origin = None
+            self.voice_profiles.clear()
+            self.last_video_timestamp = 0.0
+            self.last_audio_timestamp = 0.0
