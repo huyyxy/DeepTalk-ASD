@@ -1,6 +1,8 @@
 import ctypes
 from typing import Any, Union
 
+import numpy as np
+
 
 class AudioFrame:
     """
@@ -74,6 +76,16 @@ class AudioFrame:
             memoryview: 音频数据的内存视图。
         """
         return memoryview(self._data).cast("B").cast("h")
+
+    def mono_samples(self) -> np.ndarray:
+        """Return the declared samples as mono int16 PCM, excluding buffer padding."""
+        if self.num_channels < 1 or self.samples_per_channel < 0:
+            raise ValueError("Invalid PCM frame dimensions")
+        count = self.num_channels * self.samples_per_channel
+        pcm = np.frombuffer(self.data, dtype=np.int16, count=count)
+        if self.num_channels == 1:
+            return pcm
+        return np.rint(pcm.reshape(-1, self.num_channels).mean(axis=1)).astype(np.int16)
 
     @property
     def sample_rate(self) -> int:

@@ -3,9 +3,11 @@ import os
 import numpy as np
 import onnxruntime as ort
 
+from ...pcm_resampler import PcmResampler
+
 
 class SileroVAD:
-    """Streaming Silero VAD for mono PCM at 8 kHz, 16 kHz or multiples of 16 kHz."""
+    """Streaming Silero VAD for mono PCM, using native 8 kHz or 16 kHz model windows."""
 
     def __init__(self, model_dir: str, model_name: str = "silero_vad.onnx"):
         model_path = os.path.join(model_dir, model_name)
@@ -19,6 +21,7 @@ class SileroVAD:
 
     def reset(self):
         """Start a new stream, discarding its predecessor's tail and recurrent state."""
+        self._resampler = PcmResampler(16000)
         self._input_rate = None
         self._pending = np.empty(0, dtype=np.float32)
         self._state = np.zeros((2, 1, 128), dtype=np.float32)
@@ -31,21 +34,25 @@ class SileroVAD:
         With only a partial window, keep the last probability (initially zero).
         The next call consumes the pending samples exactly once.
         """
-        if sr != 8000 and (sr <= 0 or sr % 16000 != 0):
-            raise ValueError("Expected 8000 Hz or a positive multiple of 16000 Hz")
+        if sr <= 0:
+            raise ValueError("Audio sample rate must be positive")
         samples = np.asarray(audio_f32, dtype=np.float32)
         if samples.ndim == 2 and samples.shape[0] == 1:
             samples = samples[0]
         if samples.ndim != 1:
             raise ValueError("Expected mono audio with shape (samples,) or (1, samples)")
 
-        model_rate = min(sr, 16000)
+        model_rate = 8000 if sr == 8000 else 16000
         context_size = model_rate // 250  # 32 or 64 samples
         if self._input_rate not in (None, sr):
             self.reset()
         if self._input_rate is None:
             self._input_rate = sr
             self._context = np.zeros(context_size, dtype=np.float32)
+
+        if sr != 8000 and sr % 16000:
+            samples = self._resampler.convert(samples, sr).astype(np.float32)
+            sr = model_rate
 
         samples = np.concatenate((self._pending, samples))
         window = sr * 32 // 1000

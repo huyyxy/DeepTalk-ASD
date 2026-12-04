@@ -105,7 +105,7 @@ class SileroVadTurnDetector(TurnDetectorInterface):
         self._input_sample_rate = audio_frame.sample_rate
 
         # 计算 VAD 概率
-        audio_f32 = np.ctypeslib.as_array(audio_frame.data).astype(np.float32) / 32768.0
+        audio_f32 = audio_frame.mono_samples().astype(np.float32) / 32768.0
         prob = self._vad.prob(audio_f32, sr=audio_frame.sample_rate)
         is_voice = prob >= self._vad_threshold
 

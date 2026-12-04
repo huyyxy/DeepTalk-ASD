@@ -4,11 +4,15 @@
     ASDInterface 的实现，编排 FaceDetector、TurnDetector、SpeakerDetector 三个子组件
     完成活动说话者检测的完整流程。
 """
+from threading import Lock
 from typing import List
+
+import numpy as np
 
 from .asd_interface import ASDInterface
 from .video_frame import VideoFrame
 from .audio_frame import AudioFrame
+from .pcm_resampler import PcmResampler
 from .face_detector.face_info import FaceProfile
 from .turn_detector.interface import TurnDetectorInterface
 from .turn_detector.utterance import Utterance, TurnState
@@ -49,6 +53,8 @@ class ASD(ASDInterface):
         self._face_detector = face_detector
         self._turn_detector = turn_detector
         self._speaker_detector = speaker_detector
+        self._audio_lock = Lock()
+        self._speaker_resampler = PcmResampler(getattr(speaker_detector, "audio_sample_rate", 16000))
 
     def append_video(self, video_frame: VideoFrame, create_time: float = None) -> List[FaceProfile]:
         """
@@ -98,12 +104,14 @@ class ASD(ASDInterface):
         返回:
             轮次检测结果 (Utterance)
         """
-        # 1. 将音频数据传入 SpeakerDetector
-        audio_data = bytes(audio_frame.data)
-        self._speaker_detector.append_audio(audio_data, create_time)
-
-        # 2. TurnDetector 进行 VAD 轮次检测
-        utterance = self._turn_detector.detect(audio_frame)
+        with self._audio_lock:
+            samples = audio_frame.mono_samples()
+            pcm = self._speaker_resampler.convert(samples, audio_frame.sample_rate)
+            if pcm.size:
+                if pcm.dtype != np.int16:
+                    pcm = np.rint(pcm).clip(-32768, 32767).astype(np.int16)
+                self._speaker_detector.append_audio(pcm.tobytes(), create_time)
+            utterance = self._turn_detector.detect(audio_frame)
         if utterance.turn_state in [TurnState.TURN_START, TurnState.TURN_CONFIRMED, TurnState.TURN_END, TurnState.TURN_REJECTED]:
             logger.critical(f"Utterance: {utterance.turn_state.name}")
         return utterance
@@ -124,7 +132,9 @@ class ASD(ASDInterface):
 
     def reset(self):
         """重置系统状态"""
-        self._speaker_detector.reset()
-        reset_turn = getattr(self._turn_detector, "reset", None)
-        if reset_turn is not None:
-            reset_turn()
+        with self._audio_lock:
+            self._speaker_resampler = PcmResampler(self._speaker_resampler.output_rate)
+            self._speaker_detector.reset()
+            reset_turn = getattr(self._turn_detector, "reset", None)
+            if reset_turn is not None:
+                reset_turn()

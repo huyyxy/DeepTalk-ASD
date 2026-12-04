@@ -19,6 +19,9 @@ class FaceData:
 class SpeakerDetectorInterface:
     """活动说话者检测核心类"""
 
+    # ASD converts incoming AudioFrame data to mono PCM at this rate.
+    audio_sample_rate: int = 16000
+
     def append_video(self, face_data_list: List[FaceData], create_time: Optional[float] = None):
         """
         添加视频帧中已检测的人脸信息，视频帧率缺省为25

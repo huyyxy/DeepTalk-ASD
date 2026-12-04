@@ -169,6 +169,54 @@ class VideoTimingTests(unittest.TestCase):
                 self.assertNotIn(7, self.speaker.voice_profiles)
 
 
+class MicrophoneRateTests(unittest.TestCase):
+    def test_model_clock_and_pcm_are_independent_of_capture_rate_and_packet_size(self):
+        with patch.object(lrasd_onnx.ort, "InferenceSession"), patch.object(
+            lrasd_onnx, "SpeakerEmbeddingExtractor"
+        ):
+            speaker = lrasd_onnx.LRASDOnnxSpeakerDetector(model_dir=WEIGHTS)
+        asd = ASD(None, SileroVadTurnDetector(WEIGHTS), speaker)
+        for rate in (8000, 16000, 44100, 48000):
+            with self.subTest(rate=rate):
+                asd.reset()
+                tone = np.rint(10000 * np.sin(2 * np.pi * 440 * np.arange(rate) / rate)).astype(np.int16)
+                frame = AudioFrame(tone, rate, 1, rate)
+                asd.append_audio(frame, 101.0)
+                expected = np.array(speaker.audio_buffer)
+                self.assertEqual(len(expected), 16000)
+                if rate == 16000:
+                    np.testing.assert_array_equal(expected, tone)
+                peak = np.argmax(abs(np.fft.rfft(expected)))
+                self.assertEqual(peak, 440)
+
+                asd.reset()
+                offset = 0
+                for size in cycle((1, 173, 1024, 367)):
+                    end = min(offset + size, rate)
+                    frame = AudioFrame(tone[offset:end], rate, 1, end - offset)
+                    utterance = asd.append_audio(frame, 100 + end / rate)
+                    self.assertEqual(utterance.sample_rate, rate)
+                    self.assertEqual(len(speaker.audio_buffer), end * 16000 // rate)
+                    offset = end
+                    if offset == rate:
+                        break
+                np.testing.assert_array_equal(speaker.audio_buffer, expected)
+                self.assertAlmostEqual(speaker.last_audio_timestamp, 101.0)
+
+    def test_stereo_padding_and_rate_change(self):
+        speaker = Mock(audio_sample_rate=16000)
+        turn = Mock()
+        asd = ASD(None, turn, speaker)
+        # Leave fractional phase and filter history before changing capture rate.
+        asd.append_audio(AudioFrame(bytes(10), 44100, 1, 5), 1)
+        stereo = np.tile(np.array([30000, 32000], np.int16), (480, 1))
+        padded = stereo.tobytes() + bytes(16)
+        asd.append_audio(AudioFrame(padded, 48000, 2, 480), 1.01)
+        chunk, end = speaker.append_audio.call_args.args
+        np.testing.assert_array_equal(np.frombuffer(chunk, np.int16), np.full(160, 31000))
+        self.assertEqual(end, 1.01)
+
+
 class VadTimingTests(unittest.TestCase):
     def test_streaming_matches_native_onnx_windows(self):
         for rate in (8000, 16000, 48000):
@@ -206,7 +254,7 @@ class VadTimingTests(unittest.TestCase):
 
     def test_reset_and_sample_rate_change_drop_previous_stream(self):
         turn = SileroVadTurnDetector(WEIGHTS)
-        asd = ASD(None, turn, Mock())
+        asd = ASD(None, turn, Mock(audio_sample_rate=16000))
         for rate in (16000, 8000):
             data = np.full(rate * 30 // 1000, 1024, np.int16)
             frame = AudioFrame(data, rate, 1, len(data))
