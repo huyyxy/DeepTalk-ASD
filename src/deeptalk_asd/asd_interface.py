@@ -32,7 +32,7 @@ class ASDInterface:
         
         参数:
             audio_frame: 当前音频帧
-            create_time: 此块音频帧的创建时间，调用方一般使用time.perf_counter()获得，用于和视频帧时间对齐
+            create_time: 音频块的结束时刻（不含），与视频时间戳使用同一时钟，调用方一般使用time.perf_counter()获得，用于和视频帧时间对齐
         """
         pass
     

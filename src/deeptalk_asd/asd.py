@@ -4,6 +4,7 @@
     ASDInterface 的实现，编排 FaceDetector、TurnDetector、SpeakerDetector 三个子组件
     完成活动说话者检测的完整流程。
 """
+import time
 from threading import Lock
 from typing import List
 
@@ -12,6 +13,7 @@ import numpy as np
 from .asd_interface import ASDInterface
 from .video_frame import VideoFrame
 from .audio_frame import AudioFrame
+from .audio_timing import packet_start
 from .pcm_resampler import PcmResampler
 from .face_detector.face_info import FaceProfile
 from .turn_detector.interface import TurnDetectorInterface
@@ -54,6 +56,7 @@ class ASD(ASDInterface):
         self._turn_detector = turn_detector
         self._speaker_detector = speaker_detector
         self._audio_lock = Lock()
+        self._input_audio_end = None
         self._speaker_resampler = PcmResampler(getattr(speaker_detector, "audio_sample_rate", 16000))
 
     def append_video(self, video_frame: VideoFrame, create_time: float = None) -> List[FaceProfile]:
@@ -99,18 +102,34 @@ class ASD(ASDInterface):
 
         参数:
             audio_frame: 当前音频帧
-            create_time: 此块音频帧的创建时间
+            create_time: 音频块的结束时刻（不含），与视频时间戳使用同一时钟
 
         返回:
             轮次检测结果 (Utterance)
         """
+        if create_time is None:
+            create_time = time.perf_counter()
         with self._audio_lock:
             samples = audio_frame.mono_samples()
+            if audio_frame.sample_rate <= 0:
+                raise ValueError("Audio sample rate must be positive")
+            duration = len(samples) / audio_frame.sample_rate
+            start = packet_start(create_time, duration, self._input_audio_end)
+            if self._input_audio_end is not None and start > self._input_audio_end:
+                self._speaker_resampler = PcmResampler(self._speaker_resampler.output_rate)
+                reset_turn = getattr(self._turn_detector, "reset", None)
+                if reset_turn is not None:
+                    reset_turn()
+            self._input_audio_end = start + duration
             pcm = self._speaker_resampler.convert(samples, audio_frame.sample_rate)
             if pcm.size:
                 if pcm.dtype != np.int16:
                     pcm = np.rint(pcm).clip(-32768, 32767).astype(np.int16)
-                self._speaker_detector.append_audio(pcm.tobytes(), create_time)
+                # The resampler may carry less than one output sample into the next packet.
+                remainder_seconds = self._speaker_resampler.remainder / (
+                    audio_frame.sample_rate * self._speaker_resampler.output_rate
+                )
+                self._speaker_detector.append_audio(pcm.tobytes(), self._input_audio_end - remainder_seconds)
             utterance = self._turn_detector.detect(audio_frame)
         if utterance.turn_state in [TurnState.TURN_START, TurnState.TURN_CONFIRMED, TurnState.TURN_END, TurnState.TURN_REJECTED]:
             logger.critical(f"Utterance: {utterance.turn_state.name}")
@@ -133,6 +152,7 @@ class ASD(ASDInterface):
     def reset(self):
         """重置系统状态"""
         with self._audio_lock:
+            self._input_audio_end = None
             self._speaker_resampler = PcmResampler(self._speaker_resampler.output_rate)
             self._speaker_detector.reset()
             reset_turn = getattr(self._turn_detector, "reset", None)

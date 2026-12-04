@@ -117,6 +117,47 @@ class VideoTimingTests(unittest.TestCase):
             self.assertEqual(self.speaker.evaluate(0, 30), {7: 1.0, 8: 1.0})
         np.testing.assert_array_equal(packets[-1], [200, 201, 202, 203, 800, 801, 802, 803])
 
+    def test_missing_audio_is_never_scored_or_joined_across_the_gap(self):
+        self.faces.detect.return_value = [self.profile]
+        for i in range(75):
+            self.asd.append_video(None, i / 25)
+        # Audio [0, 1) and [2, 3). A partial query ends halfway through segment two.
+        for value, end in ((1, 1), (3, 3)):
+            self.speaker.append_audio(np.full(16000, value, np.int16), end)
+        def mfcc(samples):
+            self.assertTrue(np.all(samples == samples[0]))
+            return np.full((len(samples) // 160, 13), samples[0], np.float32)
+        def infer(audio, video, cache):
+            return audio[::4, 0]
+        with patch.object(self.speaker, "_preprocess_audio", side_effect=mfcc) as frontend, patch.object(
+            self.speaker, "_run_inference", side_effect=infer
+        ), patch.object(self.speaker, "_extract_current_voice_embedding", return_value=None) as voice:
+            self.assertEqual(self.speaker.evaluate(1, 2), {})
+            frontend.assert_not_called()
+            voice.assert_not_called()
+            scores = self.speaker.evaluate(0, 2.48)
+            self.assertAlmostEqual(scores[7], (25 + 3 * 12) / 37)
+            self.assertEqual([(call.args[1], call.args[2]) for call in voice.call_args_list],
+                             [(0, 1), (2, 2.48)])
+            self.assertEqual(self.speaker.evaluate(), {7: 2.0})
+            self.assertEqual(self.speaker.evaluate(2, 3), {7: 3.0})
+
+    def test_gap_retention_jitter_and_reset(self):
+        packet = np.ones(16000, np.int16)
+        self.speaker.append_audio(packet, 1)
+        self.speaker.append_audio(packet, 2.002)  # 2 ms callback jitter
+        self.speaker.append_audio(packet, 11.5)
+        self.faces.detect.return_value = [self.profile]
+        for ts in (1.6, 10.6):
+            self.asd.append_video(None, ts)
+        # The first segment is trimmed by wall-clock age even though few samples arrived.
+        self.assertEqual(len(self.speaker.audio_buffer), 24000)
+        self.assertEqual(list(self.speaker._audio_spans), [(2, 8000), (11.5, 16000)])
+        self.assertEqual(self.speaker.evaluate(2, 10.5), {})
+        self.speaker.reset()
+        self.assertFalse(self.speaker._audio_spans)
+        self.assertEqual(self.speaker.evaluate(), {})
+
     def test_audio_frontend_shared_across_tracks_and_window_sizes(self):
         second = copy(self.profile)
         second.id = 8
@@ -151,7 +192,7 @@ class VideoTimingTests(unittest.TestCase):
                 def slow_score(*args):
                     entered.set()
                     self.assertTrue(release.wait(5))
-                    return 1.0
+                    return 1.0, 1
                 with patch.object(self.speaker, "_score_track", side_effect=slow_score), patch.object(
                     self.speaker, "_extract_current_voice_embedding", return_value=np.ones(2)
                 ), ThreadPoolExecutor(max_workers=1) as pool:
@@ -202,6 +243,21 @@ class MicrophoneRateTests(unittest.TestCase):
                         break
                 np.testing.assert_array_equal(speaker.audio_buffer, expected)
                 self.assertAlmostEqual(speaker.last_audio_timestamp, 101.0)
+
+    def test_gap_resets_resampler_and_vad_tail(self):
+        speaker = Mock(audio_sample_rate=16000)
+        turn = SileroVadTurnDetector(WEIGHTS)
+        asd = ASD(None, turn, speaker)
+        # Both the non-integral resampling phase and a partial VAD window survive
+        # ordinary packet boundaries, but must not affect the first post-gap packet.
+        asd.append_audio(AudioFrame(np.full(1000, 30000, np.int16), 44100, 1, 1000), 1)
+        post_gap = AudioFrame(bytes(882), 44100, 1, 441)
+        asd.append_audio(post_gap, 2.01)
+        pcm, timestamp = speaker.append_audio.call_args.args
+        self.assertEqual(pcm, bytes(320))
+        self.assertAlmostEqual(timestamp, 2.01)
+        np.testing.assert_array_equal(turn._vad._pending, np.zeros(160))
+        self.assertEqual(turn._prefix_buffer, [post_gap])
 
     def test_stereo_padding_and_rate_change(self):
         speaker = Mock(audio_sample_rate=16000)

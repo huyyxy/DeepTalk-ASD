@@ -42,7 +42,7 @@ class SpeakerDetectorInterface:
 
         参数:
             audio_chunk: pcm_data，一般为16bit，单声道，16000Hz，30ms时长音频块；可为 ndarray 或 bytes/bytearray
-            create_time: 此块audio_chunk的创建时间，调用方一般使用time.perf_counter()获得，用于和视频帧时间对其
+            create_time: 音频块的结束时刻（不含），与视频时间戳使用同一时钟
         """
         pass
 
@@ -55,7 +55,7 @@ class SpeakerDetectorInterface:
             end_time: 评估结束时间（time.perf_counter 时间戳），可选
             若均提供，则只对该时间范围内的音视频做推理；
             超出缓冲区时只使用仍保留的重叠区间，无重叠时返回空字典。
-            若不传，则使用整个缓冲区。
+            跨音频缺口时分段推理并按有效帧数加权；若不传，则使用整个保留区间。
 
         返回:
             最新时间点的活动说话者的tracker_id和置信度得分
