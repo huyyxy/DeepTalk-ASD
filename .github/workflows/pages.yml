@@ -5,9 +5,8 @@ on:
     branches: [main]
     paths:
       - 'web/**'
-      - 'weights/*frontend.onnx'
-      - 'weights/av_backend.onnx'
-      - 'weights/Pikachu'
+      - 'weights/download.py'
+      - 'src/deeptalk_asd/model_manager.py'
       - '.github/workflows/pages.yml'
 
 concurrency:
@@ -21,7 +20,7 @@ jobs:
       contents: read
     steps:
       - uses: actions/checkout@v4
-      - run: git lfs pull --include="weights/audio_frontend.onnx,weights/visual_frontend.onnx,weights/av_backend.onnx"
+      - run: python3 weights/download.py --web
       - uses: actions/setup-node@v4
         with:
           node-version: 22

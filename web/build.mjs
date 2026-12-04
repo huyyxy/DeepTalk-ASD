@@ -13,9 +13,12 @@ for (const [directory, name] of [
   ["../weights", "Pikachu"],
 ]) {
   const path = directory + "/" + name;
-  const bytes = await readFile(path);
+  const bytes = await readFile(path).catch((error) => {
+    if (error.code === "ENOENT") return Buffer.alloc(0);
+    throw error;
+  });
   if (bytes.length < 1024 || bytes.subarray(0, 40).toString().includes("git-lfs")) {
-    throw new Error("Missing model data in " + path + ". Run git lfs pull first.");
+    throw new Error("Missing model data in " + path + ". Run python3 weights/download.py --web from the repository root.");
   }
   await copyFile(path, "dist/models/" + name);
 }

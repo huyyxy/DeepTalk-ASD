@@ -22,6 +22,7 @@ LR-ASD ONNX 推理示例
 
 import os
 import argparse
+from pathlib import Path
 import math
 import numpy as np
 import onnxruntime as ort
@@ -279,7 +280,7 @@ def main():
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog=__doc__,
     )
-    parser.add_argument("--onnx_dir", type=str, default="weights", help="ONNX 模型目录")
+    parser.add_argument("--onnx_dir", type=str, default=str(Path(__file__).resolve().parents[2] / "build" / "lrasd_export"), help="ONNX 模型目录 (默认: 仓库下的 build/lrasd_export)")
     parser.add_argument("--video", type=str, default=None, help="输入视频路径 (含人脸裁剪片段)")
     parser.add_argument("--audio", type=str, default=None, help="输入音频路径 (16kHz WAV)")
     parser.add_argument("--frames_dir", type=str, default=None, help="人脸帧图片目录")

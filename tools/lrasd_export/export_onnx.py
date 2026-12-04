@@ -19,6 +19,7 @@ beartype.beartype = _noop_beartype
 import os
 import sys
 import argparse
+from pathlib import Path
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
@@ -263,12 +264,12 @@ def verify_with_onnxruntime(model, loss_av, onnx_paths, device, num_frames):
 def main():
     parser = argparse.ArgumentParser(description="LR-ASD 模型导出为 ONNX 格式")
     parser.add_argument(
-        "--weight", type=str, default="weights/finetuning_TalkSet.model",
-        help="模型权重路径 (默认: weights/finetuning_TalkSet.model)",
+        "--weight", type=str, default=str(Path(__file__).resolve().parent / "weights" / "finetuning_TalkSet.model"),
+        help="模型权重路径 (默认: 通过 weights/download.py --export 获取的 finetuning_TalkSet.model)",
     )
     parser.add_argument(
-        "--output_dir", type=str, default="weights",
-        help="ONNX 文件输出目录 (默认: weights)",
+        "--output_dir", type=str, default=str(Path(__file__).resolve().parents[2] / "build" / "lrasd_export"),
+        help="ONNX 文件输出目录 (默认: 仓库下的 build/lrasd_export)",
     )
     parser.add_argument(
         "--num_frames", type=int, default=25,

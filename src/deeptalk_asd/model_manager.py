@@ -6,56 +6,88 @@
     DEEPTALK_ASD_CACHE_DIR: 自定义模型缓存目录，默认 ~/.cache/deeptalk_asd/
 """
 
-import os
-import sys
 import hashlib
+import os
+import shutil
+import tempfile
 import urllib.request
+from contextlib import nullcontext
 from pathlib import Path
 
-from .deeptalk_logger import DeepTalkLogger
+MODEL_BASE = (
+    "https://huggingface.co/huyyxy/DeepTalk-ASD/resolve/"
+    "d503621d075b63d9fa8cc5d4a3ba59ce51bd7905/v0.3.0"
+)
+WEB_MODELS = ("audio_frontend.onnx", "visual_frontend.onnx", "av_backend.onnx", "Pikachu")
+DEFAULT_MODELS = (*WEB_MODELS, "silero_vad.onnx", "wespeaker_zh_cnceleb_resnet34.onnx")
+EXPORT_CHECKPOINT = "finetuning_TalkSet.model"
 
-logger = DeepTalkLogger(__name__)
-
-# GitHub Release 基础 URL
-_RELEASE_BASE = "https://github.com/huyyxy/DeepTalk-ASD/releases/download/v0.2.1"
-
-# 模型注册表
 MODEL_REGISTRY = {
     "audio_frontend.onnx": {
-        "url": f"{_RELEASE_BASE}/audio_frontend.onnx",
+        "url": f"{MODEL_BASE}/audio_frontend.onnx",
         "sha256": "a1b55df7105fb730196b527f3e5c8d39f4ab38013a21d01c15404e870a8a5cb3",
         "size_mb": 0.9,
-        "description": "LR-ASD 音频前端",
+        "description": "LR-ASD audio frontend",
     },
     "visual_frontend.onnx": {
-        "url": f"{_RELEASE_BASE}/visual_frontend.onnx",
+        "url": f"{MODEL_BASE}/visual_frontend.onnx",
         "sha256": "af8e213b148d573008c14068ebb6255779b2cce1fef56416e276bd5f49ca6e29",
         "size_mb": 1.5,
-        "description": "LR-ASD 视觉前端",
+        "description": "LR-ASD visual frontend",
     },
     "av_backend.onnx": {
-        "url": f"{_RELEASE_BASE}/av_backend.onnx",
+        "url": f"{MODEL_BASE}/av_backend.onnx",
         "sha256": "13ec6c03885e104b7bca0f30b0574f0e3ffc896ca6a7b9d71e75ca413c75eb55",
         "size_mb": 0.8,
-        "description": "LR-ASD 音视频融合后端",
-    },
-    "silero_vad.onnx": {
-        "url": f"{_RELEASE_BASE}/silero_vad.onnx",
-        "sha256": "1a153a22f4509e292a94e67d6f9b85e8deb25b4988682b7e174c65279d8788e3",
-        "size_mb": 2.2,
-        "description": "Silero VAD 语音轮次检测",
+        "description": "LR-ASD AV backend",
     },
     "Pikachu": {
-        "url": f"{_RELEASE_BASE}/Pikachu",
+        "url": f"{MODEL_BASE}/Pikachu",
         "sha256": "5037ba1f49905b783a1c973d5d58b834a645922cc2814c8e3ca630a38dc24431",
         "size_mb": 16.0,
-        "description": "InspireFace 人脸检测资源包",
+        "description": "InspireFace resource bundle",
+    },
+    "silero_vad.onnx": {
+        "url": f"{MODEL_BASE}/silero_vad.onnx",
+        "sha256": "1a153a22f4509e292a94e67d6f9b85e8deb25b4988682b7e174c65279d8788e3",
+        "size_mb": 2.2,
+        "description": "Silero VAD",
     },
     "wespeaker_zh_cnceleb_resnet34.onnx": {
-        "url": f"{_RELEASE_BASE}/wespeaker_zh_cnceleb_resnet34.onnx",
+        "url": f"{MODEL_BASE}/wespeaker_zh_cnceleb_resnet34.onnx",
         "sha256": "f86cd6c509f331f0e20b07bd48d1b2eb7de54202643401c4e84695ac861a0e5a",
         "size_mb": 25.3,
-        "description": "WeSpeaker 声纹特征提取",
+        "description": "WeSpeaker voice embedding",
+    },
+    "3dspeaker_speech_campplus_sv_zh-cn_16k-common.onnx": {
+        "url": f"{MODEL_BASE}/3dspeaker_speech_campplus_sv_zh-cn_16k-common.onnx",
+        "sha256": "f682b514c05d947ee3fa91cd6ec6c5c7543479a128373fa29b1faedccd21fd11",
+        "size_mb": 27.0,
+        "description": "Optional voice embedding",
+    },
+    "3dspeaker_speech_campplus_sv_zh_en_16k-common_advanced.onnx": {
+        "url": f"{MODEL_BASE}/3dspeaker_speech_campplus_sv_zh_en_16k-common_advanced.onnx",
+        "sha256": "aa3cfc16963a10586a9393f5035d6d6b57e98d358b347f80c2a30bf4f00ceba2",
+        "size_mb": 27.0,
+        "description": "Optional voice embedding",
+    },
+    "3dspeaker_speech_eres2netv2_sv_zh-cn_16k-common.onnx": {
+        "url": f"{MODEL_BASE}/3dspeaker_speech_eres2netv2_sv_zh-cn_16k-common.onnx",
+        "sha256": "bf1a75b9930474cf3389ef415e6e5d38ca96fea4a3a00f7e301d080a58ee2239",
+        "size_mb": 68.1,
+        "description": "Optional voice embedding",
+    },
+    "cnceleb_resnet34_LM.onnx": {
+        "url": f"{MODEL_BASE}/cnceleb_resnet34_LM.onnx",
+        "sha256": "e7584940aeac8d5512d875e58ce6c09ba4ddad65d8128e1dac0d93aadd087ebb",
+        "size_mb": 25.3,
+        "description": "Optional voice embedding",
+    },
+    "finetuning_TalkSet.model": {
+        "url": f"{MODEL_BASE}/finetuning_TalkSet.model",
+        "sha256": "6b4ef53694e874e96cf630198dc479c78aebb3993bbf166aee3d926dfe7d9342",
+        "size_mb": 3.3,
+        "description": "LR-ASD export checkpoint",
     },
 }
 
@@ -88,34 +120,6 @@ def _verify_hash(file_path: Path, expected_sha256: str) -> bool:
         for chunk in iter(lambda: f.read(8192), b""):
             h.update(chunk)
     return h.hexdigest() == expected_sha256
-
-
-def _download_with_progress(url: str, dest: Path):
-    """带进度显示的文件下载"""
-    try:
-        from tqdm import tqdm
-
-        req = urllib.request.urlopen(url)
-        total = int(req.headers.get("Content-Length", 0))
-        dest.parent.mkdir(parents=True, exist_ok=True)
-
-        with open(dest, "wb") as f, tqdm(
-            total=total,
-            unit="B",
-            unit_scale=True,
-            desc=dest.name,
-            file=sys.stderr,
-        ) as pbar:
-            while True:
-                chunk = req.read(8192)
-                if not chunk:
-                    break
-                f.write(chunk)
-                pbar.update(len(chunk))
-    except ImportError:
-        # 没有 tqdm 时使用简单的下载
-        logger.info(f"Downloading {url} ...")
-        urllib.request.urlretrieve(url, str(dest))
 
 
 def ensure_model(name: str, cache_dir: Path = None) -> Path:
@@ -160,44 +164,41 @@ def ensure_model(name: str, cache_dir: Path = None) -> Path:
             f"{'='*60}"
         )
 
-    # ── 联网模式：自动下载 ──
-    logger.info(f"Downloading {name} ({model_info['size_mb']:.1f} MB)...")
+    # Verify a private temporary file before making it visible to other readers.
+    temporary = None
     try:
-        _download_with_progress(model_info["url"], local_path)
-    except Exception as e:
-        # 下载失败时清理不完整文件
-        if local_path.exists():
-            local_path.unlink()
-        raise RuntimeError(
-            f"[DeepTalk-ASD] 下载模型 {name} 失败: {e}\n"
-            f"URL: {model_info['url']}\n"
-            f"你可以手动下载该文件并放置到: {local_path}"
-        ) from e
+        with tempfile.NamedTemporaryFile(dir=cache_dir, prefix=f".{name}.", suffix=".part", delete=False) as dest:
+            temporary = Path(dest.name)
+            with urllib.request.urlopen(model_info["url"], timeout=60) as response:
+                try:
+                    from tqdm import tqdm
+                except ImportError:
+                    stream = nullcontext(response)
+                else:
+                    length = response.headers.get("Content-Length")
+                    stream = tqdm.wrapattr(response, "read", desc=name, total=int(length) if length else None)
+                with stream as reader:
+                    shutil.copyfileobj(reader, dest)
+        if not _verify_hash(temporary, model_info["sha256"]):
+            raise ValueError("SHA-256 mismatch")
+        temporary.replace(local_path)
+    except (OSError, ValueError) as error:
+        raise RuntimeError(f"下载 {name} 失败 ({model_info['url']}): {error}") from error
+    finally:
+        if temporary is not None:
+            temporary.unlink(missing_ok=True)
 
-    # 校验下载后的文件
-    if not _verify_hash(local_path, model_info.get("sha256")):
-        local_path.unlink()
-        raise RuntimeError(
-            f"[DeepTalk-ASD] 模型 {name} 下载后校验失败，文件可能已损坏。\n"
-            f"请重试下载或手动获取: {model_info['url']}"
-        )
-
-    logger.info(f"Model {name} downloaded to {local_path}")
     return local_path
 
 
 def ensure_all_models(cache_dir: Path = None):
-    """下载所有注册的模型文件"""
+    """下载默认推理模型"""
     if cache_dir is None:
         cache_dir = get_model_cache_dir()
 
     print(f"[DeepTalk-ASD] Model cache directory: {cache_dir}")
-    for name in MODEL_REGISTRY:
-        try:
-            path = ensure_model(name, cache_dir)
-            print(f"  ✓ {name} -> {path}")
-        except Exception as e:
-            print(f"  ✗ {name}: {e}", file=sys.stderr)
+    for name in DEFAULT_MODELS:
+        print(f"  {ensure_model(name, cache_dir)}")
 
 
 def print_model_info(cache_dir: Path = None):

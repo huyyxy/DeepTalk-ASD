@@ -56,6 +56,14 @@ asd = ASDDetectorFactory().create()
 
 ### 3. 运行 Demos
 
+从源码运行示例前，在仓库根目录下载六个默认模型到 `weights/`。0.3.2 使用固定的 [Hugging Face 模型快照](https://huggingface.co/huyyxy/DeepTalk-ASD/tree/d503621d075b63d9fa8cc5d4a3ba59ce51bd7905/v0.3.0)。脚本只需要 Python 3.9 或以上版本，已有文件通过 SHA-256 校验后会跳过。
+
+```bash
+python3 weights/download.py
+```
+
+用 `--model 文件名` 选择其他声纹模型，或用 `--all` 下载全部模型及导出检查点。
+
 #### 核心 ASD 演示
 
 *   **实时摄像头演示** (推荐首选):
@@ -86,7 +94,7 @@ asd = ASDDetectorFactory().create()
 ### 预下载模型（离线环境）
 
 ```bash
-# 下载所有模型
+# 下载六个默认推理模型
 python3 -m deeptalk_asd download-models
 
 # 下载到指定目录（方便拷贝到离线机器）
@@ -112,6 +120,21 @@ export DEEPTALK_ASD_CACHE_DIR=/path/to/models
 | `DEEPTALK_ASD_OFFLINE` | _未设置_ | 设为 `1` 启用离线模式，禁止网络下载 |
 | `DEEPTALK_ASD_CACHE_DIR` | `~/.cache/deeptalk_asd/` | 自定义模型缓存目录 |
 
+InspireFace 优先使用显式传入的资源文件，其次检查 `INSPIREFACE_RESOURCE_PATH`。从源码运行时还会检查仓库中的 `weights/Pikachu`。如果没有找到资源，模型管理器会查找缓存，并在允许联网时下载。
+
+## 从源码导出 LR-ASD 模型
+
+运行 Python 和浏览器示例可以直接使用顶层 `weights/` 中的模型。如需从训练检查点重新导出，在仓库根目录使用独立的 Python 3.10 环境执行以下命令。
+
+```bash
+python -m pip install torch==2.2.2 beartype numpy==1.26.4 onnx==1.16.2 onnxruntime
+python3 weights/download.py --export
+python tools/lrasd_export/export_onnx.py --output_dir build/lrasd_export
+python tools/lrasd_export/demo_onnx.py --onnx_dir build/lrasd_export --dummy
+```
+
+导出工具默认读取工具目录下的 `weights/finetuning_TalkSet.model`。可以用 `--weight` 指定其他检查点。
+
 ## 配置说明
 
 通过工厂方法可以精细化控制各个组件及其参数：
@@ -126,7 +149,7 @@ asd = ASDDetectorFactory().create()
 config = {
     "face_detector": {
         "type": "inspireface",
-        "model_dir": "weights"
+        "model_dir": "weights/Pikachu"
     },
     "turn_detector": {
         "type": "silero-vad", 
@@ -153,6 +176,10 @@ asd = ASDDetectorFactory(**config).create()
 
 **注意**：在发布或商用基于本项目的应用时，必须自检各模型权重的许可证合规性。
 
+## 相关项目
+
+[LR-ASD](https://github.com/Junhua-Liao/LR-ASD) · [Light-ASD](https://github.com/Junhua-Liao/Light-ASD) · [TalkNet-ASD](https://github.com/TaoRuijie/TalkNet-ASD) · [LoCoNet-ASD](https://github.com/SJTUwxz/LoCoNet_ASD)
+
 ## 引用
 
 如果在研究中使用 DeepTalk-ASD，请引用本项目软件及其所用 LR-ASD 模型的原始论文。
@@ -163,8 +190,8 @@ asd = ASDDetectorFactory(**config).create()
   title        = {{DeepTalk-ASD}},
   year         = {2026},
   howpublished = {GitHub},
-  note         = {Computer software, version 0.3.0},
-  url          = {https://github.com/huyyxy/DeepTalk-ASD/tree/v0.3.0}
+  note         = {Computer software, version 0.3.2},
+  url          = {https://github.com/huyyxy/DeepTalk-ASD}
 }
 
 @article{liao2025lrasd,

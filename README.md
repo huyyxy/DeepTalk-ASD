@@ -56,6 +56,14 @@ asd = ASDDetectorFactory().create()
 
 ### 3. Running Demos
 
+Before running a demo from source, download the six default models into `weights/` from the repository root. Version 0.3.2 uses a pinned [Hugging Face snapshot](https://huggingface.co/huyyxy/DeepTalk-ASD/tree/d503621d075b63d9fa8cc5d4a3ba59ce51bd7905/v0.3.0). The script requires only Python 3.9+ and skips files that match their SHA-256 checksums.
+
+```bash
+python3 weights/download.py
+```
+
+Use `--model FILENAME` for an optional voice model or `--all` for all models and the export checkpoint.
+
 #### Core ASD Demos
 
 *   **Real-time Camera Demo** (Recommended first choice):
@@ -86,7 +94,7 @@ Models are downloaded to `~/.cache/deeptalk_asd/` on first use. Subsequent runs 
 ### Pre-Download Models (for offline environments)
 
 ```bash
-# Download all models
+# Download the six default inference models
 python3 -m deeptalk_asd download-models
 
 # Download to a specific directory
@@ -112,6 +120,21 @@ export DEEPTALK_ASD_CACHE_DIR=/path/to/models
 | `DEEPTALK_ASD_OFFLINE` | _(unset)_ | Set to `1` to enable offline mode |
 | `DEEPTALK_ASD_CACHE_DIR` | `~/.cache/deeptalk_asd/` | Custom model cache directory |
 
+InspireFace first uses an explicitly supplied resource file, then checks `INSPIREFACE_RESOURCE_PATH`. A source checkout also checks `weights/Pikachu` in the repository. If the resource is still missing, the model manager checks the cache and downloads it when online.
+
+## Export LR-ASD models from source
+
+The Python and browser demos use the models in the top-level `weights/` directory. To regenerate the three ONNX files from the training checkpoint, run these commands from the repository root in a separate Python 3.10 environment.
+
+```bash
+python -m pip install torch==2.2.2 beartype numpy==1.26.4 onnx==1.16.2 onnxruntime
+python3 weights/download.py --export
+python tools/lrasd_export/export_onnx.py --output_dir build/lrasd_export
+python tools/lrasd_export/demo_onnx.py --onnx_dir build/lrasd_export --dummy
+```
+
+The exporter resolves `weights/finetuning_TalkSet.model` relative to the tool directory. Use `--weight` to select another checkpoint.
+
 ## Configuration
 
 Control components and their parameters precisely through the factory method:
@@ -126,7 +149,7 @@ asd = ASDDetectorFactory().create()
 config = {
     "face_detector": {
         "type": "inspireface",
-        "model_dir": "weights"
+        "model_dir": "weights/Pikachu"
     },
     "turn_detector": {
         "type": "silero-vad", 
@@ -153,6 +176,10 @@ The code in this project is licensed under the **MIT License**. However, the int
 
 **Note**: When releasing or commercializing applications based on this project, you must verify the license compliance for each model's weights.
 
+## Related projects
+
+[LR-ASD](https://github.com/Junhua-Liao/LR-ASD) · [Light-ASD](https://github.com/Junhua-Liao/Light-ASD) · [TalkNet-ASD](https://github.com/TaoRuijie/TalkNet-ASD) · [LoCoNet-ASD](https://github.com/SJTUwxz/LoCoNet_ASD)
+
 ## Citation
 
 If you use DeepTalk-ASD in your research, cite the software and the paper describing the underlying LR-ASD model.
@@ -163,8 +190,8 @@ If you use DeepTalk-ASD in your research, cite the software and the paper descri
   title        = {{DeepTalk-ASD}},
   year         = {2026},
   howpublished = {GitHub},
-  note         = {Computer software, version 0.3.0},
-  url          = {https://github.com/huyyxy/DeepTalk-ASD/tree/v0.3.0}
+  note         = {Computer software, version 0.3.2},
+  url          = {https://github.com/huyyxy/DeepTalk-ASD}
 }
 
 @article{liao2025lrasd,

@@ -13,6 +13,7 @@ import os
 import time
 import traceback
 from collections import deque, OrderedDict
+from pathlib import Path
 
 import cv2
 import numpy as np
@@ -23,9 +24,6 @@ from .interface import FaceDetectorInterface
 from .face_info import FaceProfile, FaceRectangle, HeadPose
 
 
-_PROJECT_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..'))
-
-
 def _resolve_inspireface_resource_path() -> str:
     """解析 InspireFace 资源路径，优先级：环境变量 > 本地 weights > 自动下载"""
     # 1. 环境变量显式指定
@@ -34,9 +32,11 @@ def _resolve_inspireface_resource_path() -> str:
         return env_path
 
     # 2. 本地 weights 目录
-    local_path = os.path.join(_PROJECT_ROOT, 'weights', 'Pikachu')
-    if os.path.exists(local_path):
-        return local_path
+    package_parent = Path(__file__).resolve().parents[2]
+    if package_parent.name == 'src':
+        local_path = package_parent.parent / 'weights' / 'Pikachu'
+        if local_path.is_file():
+            return str(local_path)
 
     # 3. 通过 model_manager 自动下载
     from ..model_manager import ensure_model

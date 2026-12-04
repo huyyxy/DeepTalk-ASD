@@ -1,6 +1,6 @@
 # InspireFace browser runtime
 
-The face worker loads the checked-in ES module and WebAssembly binary in `runtime/`. The normal Pages build copies them beside the ONNX runtime and serves the repository's `weights/Pikachu` from the same origin. No native compiler is required for deployment.
+The face worker loads the checked-in ES module and WebAssembly binary in `runtime/`. The normal Pages build copies them beside the ONNX runtime and serves the downloaded `weights/Pikachu` resource from the same origin. No native compiler is required for deployment.
 
 To rebuild the runtime, install Emscripten 6.0.2, CMake and Ninja. Use the following source revisions, then run `build.sh` from this directory. The build uses a single-threaded MNN CPU backend in a dedicated worker.
 
