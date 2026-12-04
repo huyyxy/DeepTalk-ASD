@@ -23,6 +23,8 @@ DeepTalk-ASD is an efficient Active Speaker Detection (ASD) system. By fusing au
 
 ## System Architecture
 
+![DeepTalk-ASD multi-model active speaker detection pipeline](assets/architecture.png)
+
 The system works through three main sub-components:
 1. **Face Detection (FaceDetector)**: Locates and tracks faces (Tracks) in each video frame.
 2. **Turn Detection (TurnDetector)**: Determines if the current audio stream contains speech segments and manages their lifecycle (START, CONTINUE, END).

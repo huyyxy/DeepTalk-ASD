@@ -23,6 +23,8 @@ DeepTalk-ASD 是一个高效的活跃说话者检测 (Active Speaker Detection, 
 
 ## 系统架构
 
+![DeepTalk-ASD 多模型活跃说话者检测流程](assets/architecture_cn.png)
+
 系统由三个主要子组件协同工作：
 1. **人脸检测 (FaceDetector)**: 在每一帧视频中定位并追踪人脸（Track）。
 2. **轮次检测 (TurnDetector)**: 判断当前音频流是否包含语音段及其生命周期（START, CONTINUE, END）。
