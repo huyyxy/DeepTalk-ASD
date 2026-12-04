@@ -41,7 +41,7 @@ The [browser demo](web/README.md) runs multi-face active speaker detection local
 ### 1. Install
 
 ```bash
-pip install deeptalk_asd
+pip install deeptalk-asd
 ```
 
 ### 2. Zero-Configuration Usage
@@ -52,6 +52,12 @@ Models are **automatically downloaded** on first use (~46 MB total). No manual s
 from deeptalk_asd import ASDDetectorFactory
 
 asd = ASDDetectorFactory().create()
+```
+
+To prepare for offline use after installing with pip, download the six default models into the local cache while online.
+
+```bash
+deeptalk-asd download-models
 ```
 
 ### 3. Running Demos

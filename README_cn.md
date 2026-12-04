@@ -41,7 +41,7 @@ DeepTalk-ASD 是一个高效的活跃说话者检测 (Active Speaker Detection, 
 ### 1. 安装
 
 ```bash
-pip install deeptalk_asd
+pip install deeptalk-asd
 ```
 
 ### 2. 零配置使用
@@ -52,6 +52,12 @@ pip install deeptalk_asd
 from deeptalk_asd import ASDDetectorFactory
 
 asd = ASDDetectorFactory().create()
+```
+
+通过 pip 安装后，如需离线使用，可在联网时将六个默认模型下载到本地缓存。
+
+```bash
+deeptalk-asd download-models
 ```
 
 ### 3. 运行 Demos
