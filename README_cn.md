@@ -152,3 +152,30 @@ asd = ASDDetectorFactory(**config).create()
 4.  **Sherpa-ONNX**: 遵循 **Apache-2.0 许可证**。
 
 **注意**：在发布或商用基于本项目的应用时，必须自检各模型权重的许可证合规性。
+
+## 引用
+
+如果在研究中使用 DeepTalk-ASD，请引用本项目软件及其所用 LR-ASD 模型的原始论文。
+
+```bibtex
+@misc{deeptalkasd2026,
+  author       = {{huyyxy}},
+  title        = {{DeepTalk-ASD}},
+  year         = {2026},
+  howpublished = {GitHub},
+  note         = {Computer software, version 0.3.0},
+  url          = {https://github.com/huyyxy/DeepTalk-ASD/tree/v0.3.0}
+}
+
+@article{liao2025lrasd,
+  author  = {Liao, Junhua and Duan, Haihan and Feng, Kanghui and Zhao, Wanbing
+             and Yang, Yanbing and Chen, Liangyin and Chen, Yanru},
+  title   = {{LR-ASD}: Lightweight and Robust Network for Active Speaker Detection},
+  journal = {International Journal of Computer Vision},
+  year    = {2025},
+  volume  = {133},
+  number  = {7},
+  pages   = {4749--4769},
+  doi     = {10.1007/s11263-025-02399-2}
+}
+```

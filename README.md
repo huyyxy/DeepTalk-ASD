@@ -152,3 +152,30 @@ The code in this project is licensed under the **MIT License**. However, the int
 4.  **Sherpa-ONNX**: Licensed under the **Apache-2.0 License**.
 
 **Note**: When releasing or commercializing applications based on this project, you must verify the license compliance for each model's weights.
+
+## Citation
+
+If you use DeepTalk-ASD in your research, cite the software and the paper describing the underlying LR-ASD model.
+
+```bibtex
+@misc{deeptalkasd2026,
+  author       = {{huyyxy}},
+  title        = {{DeepTalk-ASD}},
+  year         = {2026},
+  howpublished = {GitHub},
+  note         = {Computer software, version 0.3.0},
+  url          = {https://github.com/huyyxy/DeepTalk-ASD/tree/v0.3.0}
+}
+
+@article{liao2025lrasd,
+  author  = {Liao, Junhua and Duan, Haihan and Feng, Kanghui and Zhao, Wanbing
+             and Yang, Yanbing and Chen, Liangyin and Chen, Yanru},
+  title   = {{LR-ASD}: Lightweight and Robust Network for Active Speaker Detection},
+  journal = {International Journal of Computer Vision},
+  year    = {2025},
+  volume  = {133},
+  number  = {7},
+  pages   = {4749--4769},
+  doi     = {10.1007/s11263-025-02399-2}
+}
+```
