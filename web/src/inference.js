@@ -1,6 +1,7 @@
 import * as ort from "./runtime/ort.wasm.min.mjs";
 import { mfcc } from "./mfcc.js";
 import { WINDOW } from "./tracks.js";
+import { fetchWithProgress } from "./fetch-progress.js";
 
 ort.env.logLevel = "error";
 ort.env.wasm.numThreads = 1; // GitHub Pages does not require cross-origin isolation.
@@ -8,11 +9,22 @@ ort.env.wasm.wasmPaths = new URL("./runtime/", import.meta.url).href;
 const models = {};
 const tensor = (data, dims) => new ort.Tensor("float32", data, dims);
 
+function report(item, state, loaded = 0, total = 0) {
+  self.postMessage({ progress: { item, state, loaded, total } });
+}
+
 async function load() {
   const names = ["audio_frontend", "visual_frontend", "av_backend"];
   for (const name of names) {
     const url = new URL("./models/" + name + ".onnx", import.meta.url);
-    models[name] = await ort.InferenceSession.create(url.href, { executionProviders: ["wasm"] });
+    let bytesTotal = 0;
+    const bytes = await fetchWithProgress(url, (loaded, total) => {
+      bytesTotal = total || loaded;
+      report(name, "downloading", loaded, bytesTotal);
+    });
+    report(name, "initializing", bytes.byteLength, bytesTotal || bytes.byteLength);
+    models[name] = await ort.InferenceSession.create(bytes, { executionProviders: ["wasm"] });
+    report(name, "ready", bytes.byteLength, bytesTotal || bytes.byteLength);
   }
 }
 

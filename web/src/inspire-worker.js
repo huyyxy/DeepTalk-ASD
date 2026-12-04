@@ -1,18 +1,32 @@
 import createInspireFace from "./runtime/inspireface.mjs";
 import { FaceHistory } from "./identity.js";
+import { fetchWithProgress } from "./fetch-progress.js";
 
 const history = new FaceHistory();
 let sdk, pixels, capacity = 0, length;
 
+function report(item, state, loaded = 0, total = 0) {
+  self.postMessage({ progress: { item, state, loaded, total } });
+}
+
 async function load() {
+  report("faceRuntime", "loading");
   sdk = await createInspireFace();
-  const response = await fetch(new URL("./models/Pikachu", import.meta.url));
-  if (!response.ok) throw new Error("Pikachu HTTP " + response.status);
-  sdk.FS.writeFile("/Pikachu", new Uint8Array(await response.arrayBuffer()));
+  report("faceRuntime", "ready");
+
+  const url = new URL("./models/Pikachu", import.meta.url);
+  let bytesTotal = 0;
+  const bytes = await fetchWithProgress(url, (loaded, total) => {
+    bytesTotal = total || loaded;
+    report("pikachu", "downloading", loaded, bytesTotal);
+  });
+  report("pikachu", "initializing", bytes.byteLength, bytesTotal || bytes.byteLength);
+  sdk.FS.writeFile("/Pikachu", bytes);
   const rc = sdk._initialize();
   if (rc) throw new Error("HFLaunch/session initialization failed: " + rc);
   length = sdk._featureLength();
   if (!length) throw new Error("Invalid InspireFace feature length");
+  report("pikachu", "ready", bytes.byteLength, bytesTotal || bytes.byteLength);
 }
 
 function detect({ rgba, width, height, time }) {
