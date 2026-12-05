@@ -18,8 +18,8 @@ MODEL_BASE = (
     "https://huggingface.co/huyyxy/DeepTalk-ASD/resolve/"
     "d503621d075b63d9fa8cc5d4a3ba59ce51bd7905/v0.3.0"
 )
-WEB_MODELS = ("audio_frontend.onnx", "visual_frontend.onnx", "av_backend.onnx", "Pikachu")
-DEFAULT_MODELS = (*WEB_MODELS, "silero_vad.onnx", "wespeaker_zh_cnceleb_resnet34.onnx")
+WEB_MODELS = ("audio_frontend.onnx", "visual_frontend.onnx", "av_backend.onnx", "Pikachu", "silero_vad.onnx")
+DEFAULT_MODELS = (*WEB_MODELS, "wespeaker_zh_cnceleb_resnet34.onnx")
 EXPORT_CHECKPOINT = "finetuning_TalkSet.model"
 
 MODEL_REGISTRY = {

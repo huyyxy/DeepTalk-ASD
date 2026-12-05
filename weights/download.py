@@ -14,7 +14,7 @@ from model_manager import DEFAULT_MODELS, EXPORT_CHECKPOINT, MODEL_REGISTRY, WEB
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     group = parser.add_mutually_exclusive_group()
-    group.add_argument("--web", action="store_true", help="download the four browser models")
+    group.add_argument("--web", action="store_true", help="download the browser models")
     group.add_argument("--export", action="store_true", help="download the LR-ASD export checkpoint")
     group.add_argument("--all", action="store_true", help="include optional voice models and export checkpoint")
     group.add_argument("--model", choices=MODEL_REGISTRY, action="append", help="select a file by name (repeatable)")

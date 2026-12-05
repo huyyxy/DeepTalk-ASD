@@ -41,9 +41,9 @@ function detect({ rgba, width, height, time }) {
   const offset = sdk._detections() / 4;
   const faces = [];
   for (let i = 0; i < count; i++) {
-    const [nativeId, x1, y1, x2, y2] = sdk.HEAP32.subarray(offset + i*5, offset + i*5 + 5);
+    const [nativeId, x1, y1, x2, y2, mx, my] = sdk.HEAP32.subarray(offset + i*7, offset + (i+1)*7);
     const box = [x1/width, y1/height, x2/width, y2/height].map(v => Math.min(1, Math.max(0, v)));
-    faces.push({ nativeId, box, quality: sdk._quality(i) });
+    faces.push({ nativeId, box, mouth: [mx/width, my/height], quality: sdk._quality(i) });
   }
   return history.update(faces, time, index => {
     const ptr = sdk._embedding(index) / 4;

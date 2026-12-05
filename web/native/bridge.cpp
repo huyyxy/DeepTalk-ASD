@@ -8,7 +8,7 @@ constexpr int maxFaces = 16;
 HFSession session{};
 HFImageStream stream{};
 HFMultipleFaceData faces{};
-int rows[maxFaces][5];
+int rows[maxFaces][7];
 }
 extern "C" {
 EMSCRIPTEN_KEEPALIVE int initialize() {
@@ -38,6 +38,14 @@ EMSCRIPTEN_KEEPALIVE int detect(unsigned char* pixels, int width, int height) {
         rows[i][0] = faces.trackIds[i];
         rows[i][1] = r.x; rows[i][2] = r.y;
         rows[i][3] = r.x + r.width; rows[i][4] = r.y + r.height;
+        HPoint2f points[5];
+        if (HFGetFaceFiveKeyPointsFromFaceToken(faces.tokens[i], points, 5) == 0) {
+            rows[i][5] = (points[3].x + points[4].x) * 0.5f;
+            rows[i][6] = (points[3].y + points[4].y) * 0.5f;
+        } else {
+            rows[i][5] = r.x + r.width / 2;
+            rows[i][6] = r.y + r.height * 3 / 4;
+        }
     }
     return faces.detectedNum;
 }

@@ -40,14 +40,14 @@ export class FaceHistory {
       assigned[i] = profile;
       occupied.add(profile);
     }
-    return faces.map(({ nativeId, box, quality = 0 }, i) => {
+    return faces.map(({ nativeId, box, mouth, quality = 0 }, i) => {
       const profile = assigned[i] ?? { id: this.nextId++ };
       if (features[i] && (!profile.feature || quality >= profile.quality)) {
         Object.assign(profile, { feature: features[i], quality, updated: time });
       }
       Object.assign(profile, { nativeId, seen: time });
       this.profiles.set(profile.id, profile);
-      return { id: profile.id, nativeId, box };
+      return { id: profile.id, nativeId, box, mouth };
     });
   }
 }

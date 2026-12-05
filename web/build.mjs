@@ -11,6 +11,7 @@ for (const [directory, name] of [
   ["../weights", "visual_frontend.onnx"],
   ["../weights", "av_backend.onnx"],
   ["../weights", "Pikachu"],
+  ["../weights", "silero_vad.onnx"],
 ]) {
   const path = directory + "/" + name;
   const bytes = await readFile(path).catch((error) => {

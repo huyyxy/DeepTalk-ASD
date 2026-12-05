@@ -22,12 +22,12 @@ test("MFCC matches python_speech_features 0.6 including zero padding and wrap", 
   assert.ok(mfcc(new Float32Array(16000), 100).every(Number.isFinite));
 });
 
-test("30 fps produces 25 aligned images and a missing interval invalidates the window", () => {
+test("30 fps produces nine aligned images and a missing interval invalidates the window", () => {
   const history = Array.from({length: 31}, (_, i) => ({time: i / 30, pixels: i}));
   const selected = alignedFrames(history, 0);
-  assert.equal(new Set(selected).size, 25);
+  assert.equal(new Set(selected).size, 9);
   selected.forEach((frame, i) => assert.ok(Math.abs(frame / 30 - i / 25) <= 1 / 60));
-  assert.equal(alignedFrames(history.filter(f => f.time < 0.35 || f.time > 0.65), 0), null);
+  assert.equal(alignedFrames(history.filter(f => f.time < 0.08 || f.time > 0.28), 0), null);
 });
 
 test("audio windows follow sample timestamps and reject gaps or missing context", async () => {

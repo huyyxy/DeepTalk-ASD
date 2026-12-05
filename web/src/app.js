@@ -1,3 +1,4 @@
+import { SpeakerHandoff, TURN_SILENCE } from "./handoff.js";
 import { setupLanguage, setText, t } from "./i18n.js";
 import { AudioHistory } from "./audio.js";
 import { FaceTracks, alignedFrames, FPS, WINDOW, PIXELS } from "./tracks.js";
@@ -74,6 +75,7 @@ function canvas(width, height) {
 
 const RESOURCES = [
   { id: "faceRuntime", key: "resFaceRuntime" },
+  { id: "silero_vad", key: "resVad" },
   { id: "pikachu", key: "resPikachu" },
   { id: "audio_frontend", key: "resAudioFrontend" },
   { id: "visual_frontend", key: "resVisualFrontend" },
@@ -194,9 +196,12 @@ class ModelWorker {
   }
 }
 
-function faceCrop(ctx, [left, top, right, bottom]) {
+function faceCrop(ctx, { box: [left, top, right, bottom], mouth }) {
   const w = video.videoWidth, h = video.videoHeight;
-  ctx.drawImage(video, left * w, top * h, (right - left) * w, (bottom - top) * h, 0, 0, 112, 112);
+  const width = (right - left) / 2, height = (bottom - top) / 2;
+  const x = Math.max(left, Math.min(right - width, mouth[0] - width / 2));
+  const y = Math.max(top, Math.min(bottom - height, mouth[1] - height / 2));
+  ctx.drawImage(video, x * w, y * h, width * w, height * h, 0, 0, 112, 112);
   const rgba = ctx.getImageData(0, 0, 112, 112).data;
   const gray = new Uint8Array(PIXELS);
   for (let i = 0; i < PIXELS; i++) {
@@ -260,11 +265,11 @@ function createPersonCard(track) {
 
 function render(session, time) {
   const active = session.tracks.visible.filter(track => time - track.seen <= 0.35);
-  const audible = time - session.audio.lastAudible <= 0.18;
+  const audible = session.turn.confirmed && time - session.turn.lastVoice < TURN_SILENCE;
 
   const states = active.map(track => {
     const recent = time - track.scoredAt <= 0.85;
-    const label = audible && recent && track.score > 0 ? "speaking" :
+    const label = audible && track === session.turn.primary ? "speaking" :
       (audible && !recent ? "analyzing" : "quiet");
     const scoreText = recent && track.score !== null
       ? (track.score >= 0 ? "+" : "") + track.score.toFixed(1)
@@ -350,11 +355,29 @@ function render(session, time) {
   }
 }
 
+async function processVoice(session) {
+  session.processingVoice = true;
+  try {
+    while (current === session && session.voiceQueue.length) {
+      // Drop stale audio after tab throttling. A sample gap resets both VAD states.
+      if (session.voiceQueue.length > 8) session.voiceQueue.splice(0, session.voiceQueue.length - 1);
+      const { samples, start } = session.voiceQueue.shift();
+      if (session.voiceEnd !== start) session.turn.reset();
+      const probability = await session.vad.request({ type: "voice", samples, start });
+      session.voiceEnd = start + samples.length;
+      session.turn.observe(probability, session.voiceEnd / session.audio.rate);
+    }
+  } finally {
+    session.processingVoice = false;
+  }
+}
+
 async function evaluate(session, time) {
   session.scoring = true;
   session.lastScore = time;
   try {
-    const end = Math.min(time, session.audio.end / session.audio.rate);
+    const revision = session.turn.revision;
+    const end = Math.min(time, session.turn.lastVoice);
     const start = end - duration;
     const faces = [];
     for (const track of session.tracks.visible) {
@@ -365,15 +388,22 @@ async function evaluate(session, time) {
       selected.forEach((image, index) => pixels.set(image, index * PIXELS));
       faces.push({ id: track.id, pixels });
     }
-    if (!faces.length) return;
+    if (!faces.length) { session.turn.pending = null; return; }
     const pcm = await session.audio.window(start, duration);
     if (!pcm || current !== session) return;
     const results = await session.asd.request({ type: "classify", pcm, faces },
       [pcm.buffer, ...faces.map(face => face.pixels.buffer)]);
+    if (current !== session || revision !== session.turn.revision ||
+        session.context.currentTime - end >= 0.85) return;
+    const scores = new Map();
     for (const { id, score } of results) {
       const track = session.tracks.visible.find(item => item.id === id);
-      if (track && track.segmentStart <= end) Object.assign(track, { score, scoredAt: end });
+      if (track && track.segmentStart <= start + 0.06) {
+        Object.assign(track, { score, scoredAt: end });
+        scores.set(track, score);
+      }
     }
+    session.turn.select(scores);
   } finally {
     session.scoring = false;
   }
@@ -402,11 +432,11 @@ function tick(session, now, metadata) {
     }
     for (const track of session.tracks.visible) {
       if (time - track.seen > 0.35) continue;
-      track.frames.push({ time, pixels: faceCrop(session.crop, track.box) });
+      track.frames.push({ time, pixels: faceCrop(session.crop, track) });
       while (track.frames[0].time < time - 1.4) track.frames.shift();
     }
-    if (!session.scoring && time - session.lastScore >= 0.20 &&
-        time - session.audio.lastAudible <= 0.18 && session.tracks.visible.length) {
+    if (!session.scoring && time - session.lastScore >= 0.12 - 1e-6 &&
+        session.turn.confirmed && session.turn.speaking && time - session.turn.lastVoice < TURN_SILENCE && session.tracks.visible.length) {
       evaluate(session, time).catch(error => fail(session, error));
     }
     render(session, time);
@@ -438,6 +468,7 @@ function stop(message = "stopped") {
   if (session.raf !== undefined) cancelAnimationFrame(session.raf);
   session.face?.close();
   session.asd?.close();
+  session.vad?.close();
   session.stream?.getTracks().forEach(track => track.stop());
   session.capture?.port.close();
   session.capture?.disconnect();
@@ -476,6 +507,8 @@ async function start() {
   if (current) return;
   const session = {
     tracks: new FaceTracks(),
+    turn: new SpeakerHandoff(),
+    voiceQueue: [],
     crop: canvas(112, 112),
     detectorImage: canvas(320, 240),
     cards: new Map(),
@@ -495,7 +528,7 @@ async function start() {
       throw new Error("unsupported");
     }
     setText(el("status"), "requesting");
-    session.context = new AudioContext();
+    session.context = new AudioContext({ sampleRate: 16000 });
     const resumed = session.context.resume();
     resumed.catch(() => {}); // stop() may close the context during the permission prompt.
     const stream = await navigator.mediaDevices.getUserMedia({
@@ -523,14 +556,20 @@ async function start() {
       renderLoading(session);
     };
     session.face = new ModelWorker("./inspire-worker.js", onProgress);
+    session.vad = new ModelWorker("./inference.js", onProgress);
     session.asd = new ModelWorker("./inference.js", onProgress);
     await Promise.all([resumed, video.play(), session.face.request({ type: "load", role: "face" }),
-      session.asd.request({ type: "load", role: "asd" }), session.context.audioWorklet.addModule("./pcm-worklet.js")]);
+      session.vad.request({ type: "load", role: "vad" }), session.asd.request({ type: "load", role: "asd" }), session.context.audioWorklet.addModule("./pcm-worklet.js")]);
     if (current !== session) return;
     session.audio = new AudioHistory(session.context.sampleRate);
     session.source = session.context.createMediaStreamSource(stream);
     session.capture = new AudioWorkletNode(session.context, "pcm-capture", { channelCount: 1, channelCountMode: "explicit" });
-    session.capture.port.onmessage = event => session.audio.append(event.data);
+    session.capture.port.onmessage = ({ data }) => {
+      if (current !== session) return;
+      session.audio.append(data);
+      session.voiceQueue.push(data);
+      if (!session.processingVoice) processVoice(session).catch(error => fail(session, error));
+    };
     session.source.connect(session.capture).connect(session.context.destination);
     session.lastFps = session.context.currentTime;
     setPhase("running");

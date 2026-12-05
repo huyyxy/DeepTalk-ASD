@@ -13,8 +13,8 @@ function report(item, state, loaded = 0, total = 0) {
   self.postMessage({ progress: { item, state, loaded, total } });
 }
 
-async function load() {
-  const names = ["audio_frontend", "visual_frontend", "av_backend"];
+async function load(role) {
+  const names = role === "vad" ? ["silero_vad"] : ["audio_frontend", "visual_frontend", "av_backend"];
   for (const name of names) {
     const url = new URL("./models/" + name + ".onnx", import.meta.url);
     let bytesTotal = 0;
@@ -36,19 +36,37 @@ async function classify({ pcm, faces }) {
     const visual = tensor(Float32Array.from(pixels), [1, WINDOW, 112, 112]);
     const { visual_embed } = await models.visual_frontend.run({ visual_feature: visual });
     const { score } = await models.av_backend.run({ audio_embed, visual_embed });
-    // The export returns the raw speaking-class logit per frame. Smooth the last 200 ms.
-    const recent = score.data.slice(-5);
-    const mean = recent.reduce((a, b) => a + b, 0) / recent.length;
+    const mean = score.data.reduce((sum, value) => sum + value, 0) / score.data.length;
     if (!Number.isFinite(mean)) throw new Error("invalidScore");
     results.push({ id, score: mean });
   }
   return results;
 }
 
+// Each VAD worker owns exactly one 16 kHz stream.
+let nextSample, state;
+const input = new Float32Array(64 + 512);
+async function detectVoice({ samples, start }) {
+  if (start !== nextSample) {
+    state = tensor(new Float32Array(256), [2, 1, 128]);
+    input.fill(0);
+  }
+  input.set(samples, 64);
+  const result = await models.silero_vad.run({
+    input: tensor(input, [1, 576]), state,
+    sr: new ort.Tensor("int64", BigInt64Array.of(16000n), []),
+  });
+  state = result.stateN;
+  input.copyWithin(0, 512);
+  nextSample = start + 512;
+  return result.output.data[0];
+}
+
 self.onmessage = async ({ data }) => {
   try {
     let result;
     if (data.type === "load") await load(data.role);
+    if (data.type === "voice") result = await detectVoice(data);
     if (data.type === "classify") result = await classify(data);
     self.postMessage({ result });
   } catch (error) {

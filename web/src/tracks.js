@@ -1,5 +1,5 @@
 export const FPS = 25;
-export const WINDOW = 25;
+export const WINDOW = 9;
 export const PIXELS = 112 * 112;
 
 export class FaceTracks {
@@ -7,12 +7,12 @@ export class FaceTracks {
 
   update(faces, time) {
     const previous = new Map(this.visible.map(track => [track.id, track]));
-    this.visible = faces.map(({ id, nativeId, box }) => {
+    this.visible = faces.map(({ id, nativeId, box, mouth }) => {
       let track = previous.get(id);
       if (!track || track.nativeId !== nativeId || time - track.seen > 0.35) {
         track = { id, nativeId, frames: [], score: null, scoredAt: -Infinity, segmentStart: time };
       }
-      return Object.assign(track, { box, seen: time });
+      return Object.assign(track, { box, mouth, seen: time });
     });
   }
 }

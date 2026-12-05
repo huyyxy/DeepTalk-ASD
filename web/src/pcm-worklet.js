@@ -1,7 +1,7 @@
 // The input is mixed to mono by the AudioWorkletNode. currentFrame shares the
 // AudioContext clock used to timestamp video. The output stays silent.
 class PcmCapture extends AudioWorkletProcessor {
-  buffer = new Float32Array(1024);
+  buffer = new Float32Array(512);
   used = 0;
 
   process(inputs) {
@@ -19,7 +19,7 @@ class PcmCapture extends AudioWorkletProcessor {
       offset += count;
       if (this.used === this.buffer.length) {
         this.port.postMessage({ start: this.start, samples: this.buffer }, [this.buffer.buffer]);
-        this.buffer = new Float32Array(1024);
+        this.buffer = new Float32Array(512);
         this.used = 0;
       }
     }

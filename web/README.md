@@ -1,6 +1,6 @@
 # Active speaker detection in the browser
 
-Open the demo, click **Start Session**, and allow access to your camera and microphone. Each face gets a temporary ID. A green box means the person is speaking, and a red box means they’re quiet. The first score appears after the camera has seen that face for about a second without interruption. You can switch tabs and return to the same session. Click **Stop Session** or leave the page to release the camera and microphone. [Open the live demo](https://huyyxy.github.io/DeepTalk-ASD/)
+Open the demo, click **Start Session**, and allow access to your camera and microphone. Each face gets a temporary ID. The green box follows the primary speaker. Other visible faces have red boxes. Scoring starts once Silero confirms speech and there are 360 ms of aligned audio and video. You can switch tabs and return to the same session. Click **Stop Session** or leave the page to release the camera and microphone. [Open the live demo](https://huyyxy.github.io/DeepTalk-ASD/)
 
 The demo opens in English by default. Click **中文** to switch to Chinese. The browser remembers your choice for future visits.
 
@@ -23,17 +23,17 @@ Open <http://localhost:8000/> in a browser that supports WebAssembly SIMD, Web W
 
 In the repository settings, go to **Pages → Build and deployment** and select **GitHub Actions** as the source. Pushing changes to the web app, its model downloader or manifest, or its deployment workflow to `main` triggers a deployment. To deploy manually, open **Actions → Browser demo on GitHub Pages** and click **Run workflow**. [Deployment workflow](../.github/workflows/pages.yml)
 
-The workflow fetches the three LR-ASD models and Pikachu from the pinned Hugging Face snapshot and runs the tests. The build copies the models and the Pikachu resource bundle into `web/dist`, which GitHub Pages publishes as a static site. The deployment summary includes the site URL.
+The workflow fetches the three LR-ASD models, Silero VAD, and Pikachu from the pinned Hugging Face snapshot and runs the tests. The build copies the models and the Pikachu resource bundle into `web/dist`, which GitHub Pages publishes as a static site. The deployment summary includes the site URL.
 
 The app loads its JavaScript, WebAssembly, and ONNX files using relative URLs, so it also works under a project path such as `/DeepTalk-ASD/`. Audio and video capture, feature extraction, and inference all run in the browser.
 
 ## How detection works
 
 - **Face tracking.** A dedicated Web Worker runs InspireFace/MNN in WebAssembly and tracks faces in `LIGHT_TRACK` mode. If the tracker assigns a new ID, the app uses face embeddings from Pikachu to match the face against the last 60 seconds of history. It uses the same cosine distance threshold as the Python pipeline (0.48) and keeps faces that appear together under separate IDs. After a gap in tracking, the app collects a fresh window of audio and video before scoring that face again. Face embeddings stay in memory until the session ends and the worker shuts down. [Native interface](native/bridge.cpp) · [Face matching](src/identity.js)
-- **Video.** The app crops the full face from each tracked frame and resizes it to a 112 × 112 grayscale image with pixel values from 0 to 255. It picks frames by timestamp, choosing the one closest to each point on a 25 fps timeline. If the gap between frames is too long, scoring waits for a continuous window.
-- **Audio.** The app mixes microphone input down to mono and uses the same clock for audio and video. It resamples each one-second audio window to 16 kHz and pairs 100 frames of 13 MFCCs each with 25 video frames. If the mic level stays below roughly −60 dBFS for 180 ms, the app clears the speaking indicator.
-- **Scoring.** Three LR-ASD ONNX models use the weights fetched during the build preparation step. The app computes one audio embedding per window, then computes a visual embedding and a combined score for each face. A face gets a green box when its mean speaking logit over the last five frames is greater than zero. Each face is scored independently, so the app can show multiple people speaking at once or everyone quiet.
-- **Differences from the Python pipeline.** The browser uses full-face crops, sliding windows, and a microphone-level threshold for silence. The real-time Python pipeline uses mouth crops and Silero for speech turn detection. It can also use WeSpeaker voiceprints to refine speaker decisions. [ONNX export script](../tools/lrasd_export/export_onnx.py)
+- **Video.** The app crops a region half the width and height of the tracked face around the midpoint of the two mouth corners and resizes it to a 112 × 112 grayscale image with pixel values from 0 to 255. It picks frames by timestamp, choosing the one closest to each point on a 25 fps timeline. If the gap between frames is too long, scoring waits for a continuous window.
+- **Audio.** The Web Audio context delivers 16 kHz mono PCM. A dedicated worker runs streaming Silero VAD on 512-sample blocks. Speech is confirmed after 200 ms of voiced blocks. A short pause retains the primary speaker and clears any pending challenger. After 250 ms of detected silence the turn ends.
+- **Scoring.** During confirmed speech the app schedules a check every 120 ms when the previous check has completed. LR-ASD evaluates nine mouth images and 36 MFCC frames covering the most recent 360 ms. The highest positive score selects the initial primary speaker. A challenger scoring above 0.2 takes over with a lead of at least 0.75, or with a lead of at least 0.5 on two consecutive checks. Only one face gets a green box.
+- **Browser timing.** Capture cadence, device buffering and WASM inference time affect when the green box appears. The browser uses visual face IDs and audiovisual scores for handoffs. The Python pipeline also supports speaker voiceprints.
 
 ## Tests
 

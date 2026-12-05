@@ -40,7 +40,7 @@ DeepTalk-ASD 是一个高效的活跃说话者检测 (Active Speaker Detection, 
 
 ## 快速开始
 
-[浏览器实时检测](web/README.md)使用摄像头和麦克风，在本地运行仓库中的三个 LR-ASD ONNX 模型。说话人显示绿框，其余人脸显示红框。仓库附有 GitHub Pages 部署工作流。
+[浏览器实时检测](web/README.md)使用摄像头和麦克风，在本地用 Silero 检测语音。发言期间，每 120 毫秒用 LR-ASD 复核最近 360 毫秒的声音和嘴部动作。主说话人显示绿框，其余人脸显示红框。
 
 ### 1. 安装
 

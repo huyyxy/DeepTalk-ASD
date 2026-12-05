@@ -40,7 +40,7 @@ The system works through three main sub-components:
 
 ## Quick Start
 
-The [browser demo](web/README.md) runs multi-face active speaker detection locally with a camera and microphone. It uses the repository's three LR-ASD ONNX models and includes a GitHub Pages workflow.
+The [browser demo](web/README.md) runs multi-face active speaker detection locally with a camera and microphone. Silero detects speech and LR-ASD checks the latest 360 ms of audio and mouth motion every 120 ms to select one primary speaker.
 
 ### 1. Install
 

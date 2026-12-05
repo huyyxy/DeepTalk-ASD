@@ -4,7 +4,6 @@ export class AudioHistory {
     this.blocks = [];
     this.end = 0;
     this.level = 0;
-    this.lastAudible = -Infinity;
   }
 
   append({ start, samples }) {
@@ -15,7 +14,6 @@ export class AudioHistory {
     let power = 0;
     for (const value of samples) power += value * value;
     this.level = Math.sqrt(power / samples.length);
-    if (this.level > 0.001) this.lastAudible = this.end / this.rate;
   }
 
   async window(start, seconds) {
