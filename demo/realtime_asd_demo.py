@@ -32,6 +32,7 @@ import numpy as np
 
 PROJECT_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 
+from deeptalk_asd.speaker_recheck import SpeakerRecheck, TURN_END_SILENCE_MS
 from deeptalk_asd import ASDDetectorFactory, VideoFrame, VideoBufferType, AudioFrame, TurnState
 
 
@@ -42,7 +43,7 @@ AUDIO_CHUNK_MS = 30          # 每次采集的音频时长（毫秒）
 SPEAKING_PERSIST_SEC = 0.5   # 说话者绿框持续时间（秒）
 # 与 Silero VAD 一致：utterance 开头为前置静音、结尾为触发结束的静音，评估时裁掉以只用核心人声段
 EVAL_PREFIX_TRIM_SEC = 0.3   # 对应 VAD prefix_padding_ms=300
-EVAL_SUFFIX_TRIM_SEC = 0.5  # 对应 VAD silence_duration_ms=500
+EVAL_SUFFIX_TRIM_SEC = TURN_END_SILENCE_MS / 1000
 EVAL_MIN_CORE_SEC = 0.4     # 裁剪后核心段最短时长，过短则不做裁剪
 FONT = cv2.FONT_HERSHEY_SIMPLEX
 FONT_SCALE = 0.5
@@ -147,9 +148,11 @@ class SpeakingStateTracker:
     def set_persistent_speakers(self, speaker_scores: dict):
         """设置持久说话人（绿框不超时消失，直到手动清除）"""
         with self._lock:
-            self._persistent_faces = {
-                tid for tid, score in speaker_scores.items() if score > 0
-            }
+            self._speaking_faces.clear()
+            self._persistent_faces.clear()
+            primary = max(speaker_scores, key=speaker_scores.get, default=None)
+            if primary is not None and speaker_scores[primary] > 0:
+                self._persistent_faces.add(primary)
 
     def clear_persistent_speakers(self):
         """清除持久说话人状态"""
@@ -203,6 +206,7 @@ class AudioCaptureThread(threading.Thread):
         self._state_tracker = state_tracker
         self._sample_rate = sample_rate
         self._device_index = device_index
+        self._recheck = SpeakerRecheck()
         self._running = False
         self._chunk_samples = int(sample_rate * AUDIO_CHUNK_MS / 1000)  # 每 chunk 采样数
         self._confirmed_has_speaker = False  # 本轮 utterance 是否已在 TURN_CONFIRMED 检测到说话人
@@ -245,15 +249,22 @@ class AudioCaptureThread(threading.Thread):
 
         print(f"[音频] 麦克风已开启 (采样率: {self._sample_rate}, chunk: {self._chunk_samples} samples)")
 
+        packet_end = None
         try:
             while self._running:
                 try:
-                    raw_data = stream.read(self._chunk_samples, exception_on_overflow=False)
+                    raw_data = stream.read(self._chunk_samples, exception_on_overflow=True)
                 except Exception as e:
+                    packet_end = None
                     print(f"[警告] 音频读取异常: {e}")
                     continue
 
-                create_time = time.perf_counter()
+                # Samples buffered while ASD runs retain their capture time.
+                if packet_end is None:
+                    packet_end = time.perf_counter() - stream.get_read_available() / self._sample_rate
+                else:
+                    packet_end += self._chunk_samples / self._sample_rate
+                create_time = packet_end
 
                 # 封装为 AudioFrame
                 audio_frame = AudioFrame(
@@ -266,24 +277,11 @@ class AudioCaptureThread(threading.Thread):
                 # 调用 ASD append_audio 进行 VAD 检测
                 utterance = self._asd.append_audio(audio_frame, create_time)
 
-                if utterance is not None and utterance.turn_state == TurnState.TURN_CONFIRMED:
-                    # TURN_CONFIRMED：检测说话人，如果有则设为持久绿框
-                    full_duration = utterance.duration_seconds()
-                    eval_end = create_time
-                    eval_start = eval_end - full_duration
-                    start_val = time.perf_counter()
-                    speaker_scores = self._asd.evaluate(eval_start, eval_end)
-                    end_val = time.perf_counter()
-                    if speaker_scores:
-                        has_speaker = any(score > 0 for score in speaker_scores.values())
-                        if has_speaker:
-                            self._state_tracker.set_persistent_speakers(speaker_scores)
-                            self._confirmed_has_speaker = True
-                        else:
-                            self._confirmed_has_speaker = False
-                        print(f"[ASD] TURN_CONFIRMED 说话者评估: {speaker_scores}, 耗时: {end_val - start_val:.3f}s")
-                    else:
-                        self._confirmed_has_speaker = False
+                speaker_scores = self._recheck.update(self._asd, utterance, create_time)
+                if speaker_scores is not None:
+                    self._state_tracker.set_persistent_speakers(speaker_scores)
+                    self._confirmed_has_speaker = self._state_tracker.has_persistent_speakers()
+                    print(f"[{create_time:.3f}s] {utterance.turn_state.name}: {speaker_scores}")
                 elif utterance is not None and utterance.turn_state == TurnState.TURN_END:
                     if self._confirmed_has_speaker:
                         # TURN_CONFIRMED 时已检测到说话人，结束持久绿框
@@ -406,6 +404,7 @@ def create_asd(args):
         "type": args.turn_detector,
         "model_dir": model_dir,
         "abs_amplitude_threshold": args.abs_amplitude_threshold,
+        "silence_duration_ms": TURN_END_SILENCE_MS,
     }
     if args.vad_model_name:
         turn_detector_config["model_name"] = args.vad_model_name

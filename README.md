@@ -62,7 +62,7 @@ deeptalk-asd download-models
 
 ### 3. Running Demos
 
-Before running a demo from source, download the six default models into `weights/` from the repository root. Version 0.3.2 uses a pinned [Hugging Face snapshot](https://huggingface.co/huyyxy/DeepTalk-ASD/tree/d503621d075b63d9fa8cc5d4a3ba59ce51bd7905/v0.3.0). The script requires only Python 3.9+ and skips files that match their SHA-256 checksums.
+Before running a demo from source, download the six default models into `weights/` from the repository root. Version 0.3.3 uses a pinned [Hugging Face snapshot](https://huggingface.co/huyyxy/DeepTalk-ASD/tree/d503621d075b63d9fa8cc5d4a3ba59ce51bd7905/v0.3.0). The script requires only Python 3.9+ and skips files that match their SHA-256 checksums.
 
 ```bash
 python3 weights/download.py
@@ -81,6 +81,8 @@ Use `--model FILENAME` for an optional voice model or `--all` for all models and
     ```bash
     python3 demo/video_asd_demo.py --input demo/demo.mp4 --display
     ```
+
+During confirmed speech, both Python demos use LR-ASD every 120 ms to check the last 360 ms of audio and video. A new face takes the green box when its score exceeds 0.2 and leads the current speaker by at least 0.75, or by at least 0.5 on two consecutive checks. Silero ends the turn after 250 ms of detected silence, keeping the box on the speaker through shorter pauses.
 
 ## Model Management
 
@@ -196,7 +198,7 @@ If you use DeepTalk-ASD in your research, cite the software and the paper descri
   title        = {{DeepTalk-ASD}},
   year         = {2026},
   howpublished = {GitHub},
-  note         = {Computer software, version 0.3.2},
+  note         = {Computer software, version 0.3.3},
   url          = {https://github.com/huyyxy/DeepTalk-ASD}
 }
 

@@ -62,7 +62,7 @@ deeptalk-asd download-models
 
 ### 3. 运行 Demos
 
-从源码运行示例前，在仓库根目录下载六个默认模型到 `weights/`。0.3.2 使用固定的 [Hugging Face 模型快照](https://huggingface.co/huyyxy/DeepTalk-ASD/tree/d503621d075b63d9fa8cc5d4a3ba59ce51bd7905/v0.3.0)。脚本只需要 Python 3.9 或以上版本，已有文件通过 SHA-256 校验后会跳过。
+从源码运行示例前，在仓库根目录下载六个默认模型到 `weights/`。0.3.3 使用固定的 [Hugging Face 模型快照](https://huggingface.co/huyyxy/DeepTalk-ASD/tree/d503621d075b63d9fa8cc5d4a3ba59ce51bd7905/v0.3.0)。脚本只需要 Python 3.9 或以上版本，已有文件通过 SHA-256 校验后会跳过。
 
 ```bash
 python3 weights/download.py
@@ -81,6 +81,8 @@ python3 weights/download.py
     ```bash
     python3 demo/video_asd_demo.py --input demo/demo.mp4 --display
     ```
+
+两个 Python Demo 在 Silero 确认有人说话后，每 120 毫秒用 LR-ASD 检查最近 360 毫秒的音视频。新说话人的得分超过 0.2，且领先当前说话人至少 0.75 时，绿框立即切换。领先幅度较小时，需要连续两次领先至少 0.5 才切换。Silero 检测到连续 250 毫秒静音后结束本轮发言，较短的停顿会保留绿框。
 
 ## 模型管理
 
@@ -196,7 +198,7 @@ asd = ASDDetectorFactory(**config).create()
   title        = {{DeepTalk-ASD}},
   year         = {2026},
   howpublished = {GitHub},
-  note         = {Computer software, version 0.3.2},
+  note         = {Computer software, version 0.3.3},
   url          = {https://github.com/huyyxy/DeepTalk-ASD}
 }
 

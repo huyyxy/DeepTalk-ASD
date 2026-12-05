@@ -24,6 +24,7 @@ import numpy as np
 
 PROJECT_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 
+from deeptalk_asd.speaker_recheck import SpeakerRecheck, TURN_END_SILENCE_MS
 from deeptalk_asd import ASDDetectorFactory, VideoFrame, VideoBufferType, AudioFrame, TurnState
 
 
@@ -34,7 +35,7 @@ AUDIO_SAMPLE_RATE = 16000
 AUDIO_CHUNK_MS = 30
 AUDIO_CHUNK_SAMPLES = int(AUDIO_SAMPLE_RATE * AUDIO_CHUNK_MS / 1000)
 SPEAKING_PERSIST_SEC = 0.5   # 说话者绿框持续时间（秒）
-# 与 Silero VAD 一致：utterance 开头为前置静音、结尾为触发结束的静音
+# 轮次结束的静音容忍时间与最终评估裁剪量独立。
 EVAL_PREFIX_TRIM_SEC = 0.05
 EVAL_SUFFIX_TRIM_SEC = 0.05
 EVAL_MIN_CORE_SEC = 0.6
@@ -196,7 +197,7 @@ def create_asd(args):
         "model_dir": model_dir,
         "prefix_padding_ms": int(EVAL_PREFIX_TRIM_SEC * 1000),
         "abs_amplitude_threshold": args.abs_amplitude_threshold,
-        "silence_duration_ms": int(EVAL_SUFFIX_TRIM_SEC * 1000),
+        "silence_duration_ms": TURN_END_SILENCE_MS,
     }
     if args.vad_model_name:
         turn_detector_config["model_name"] = args.vad_model_name
@@ -271,6 +272,7 @@ def main():
 
     # 5. 初始化状态追踪
     state_tracker = SpeakingStateTracker()
+    recheck = SpeakerRecheck()
     audio_cursor = 0
     confirmed_has_speaker = False  # 本轮 utterance 是否已在 TURN_CONFIRMED 检测到说话人
 
@@ -318,24 +320,11 @@ def main():
                 )
                 utterance = asd.append_audio(audio_frame, chunk_time)
 
-                # ── TURN_CONFIRMED：检测说话人，有则持久绿框 ──
-                if utterance is not None and utterance.turn_state == TurnState.TURN_CONFIRMED:
-                    full_duration = utterance.duration_seconds()
-                    eval_end = chunk_time
-                    eval_start = eval_end - full_duration
-                    speaker_scores = asd.evaluate(eval_start, eval_end)
-                    if speaker_scores:
-                        has_speaker = any(score > 0 for score in speaker_scores.values())
-                        if has_speaker:
-                            state_tracker.set_persistent_speakers(speaker_scores)
-                            confirmed_has_speaker = True
-                        else:
-                            confirmed_has_speaker = False
-                        print(f"  [{video_time:.2f}s] TURN_CONFIRMED 说话者评估: {speaker_scores}")
-                    else:
-                        confirmed_has_speaker = False
-
-                # ── TURN_END：清除持久绿框或补充检测 ──
+                speaker_scores = recheck.update(asd, utterance, chunk_time)
+                if speaker_scores is not None:
+                    state_tracker.set_persistent_speakers(speaker_scores)
+                    confirmed_has_speaker = state_tracker.has_persistent_speakers()
+                    print(f"[{chunk_time:.3f}s] {utterance.turn_state.name}: {speaker_scores}")
                 elif utterance is not None and utterance.turn_state == TurnState.TURN_END:
                     if confirmed_has_speaker:
                         state_tracker.clear_persistent_speakers()
