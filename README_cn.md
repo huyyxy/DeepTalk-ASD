@@ -1,5 +1,9 @@
 # DeepTalk-ASD
 
+[![央视两位主播播报新闻，绿框随接话切换。](assets/cctv-speaker-handoff.gif)](assets/cctv-speaker-handoff.mp4)
+
+央视新闻测试片段 · 绿框标出当前说话人。 [播放有声视频](assets/cctv-speaker-handoff.mp4)
+
 [LR-ASD](https://github.com/Junhua-Liao/LR-ASD) 是 SOTA 的活跃说话者检测模型。本项目在 LR-ASD 的基础上，提供了一个**全流程 ONNX 化、集成声纹识别、支持实时处理**的工业级 ASD 系统，无需依赖庞大的 PyTorch/GPU 环境即可在 CPU 上高效运行。
 
 ---

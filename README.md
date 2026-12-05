@@ -1,5 +1,9 @@
 # DeepTalk-ASD
 
+[![Two CCTV news anchors take turns speaking. The green box follows the active speaker.](assets/cctv-speaker-handoff.gif)](assets/cctv-speaker-handoff.mp4)
+
+CCTV news demo · Green marks the active speaker. [Watch with sound](assets/cctv-speaker-handoff.mp4)
+
 [LR-ASD](https://github.com/Junhua-Liao/LR-ASD) is a SOTA Active Speaker Detection (ASD) model. Building upon LR-ASD, this project provides an industrial-grade ASD system featuring **full-pipeline ONNX conversion, integrated speaker verification, and real-time processing support**. It runs efficiently on CPUs without relying on large PyTorch/GPU environments.
 
 ---
