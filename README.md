@@ -194,7 +194,7 @@ The code in this project is licensed under the **MIT License**. However, the int
 
 ## Citation
 
-If you use DeepTalk-ASD in your research, cite the software and the paper describing the underlying LR-ASD model.
+If you use DeepTalk-ASD in your research, please cite DeepTalk-ASD, the [LR-ASD repository](https://github.com/Junhua-Liao/LR-ASD) and the original LR-ASD paper.
 
 ```bibtex
 @misc{deeptalkasd2026,
@@ -204,6 +204,14 @@ If you use DeepTalk-ASD in your research, cite the software and the paper descri
   howpublished = {GitHub},
   note         = {Computer software, version 0.3.3},
   url          = {https://github.com/huyyxy/DeepTalk-ASD}
+}
+
+@misc{liao2025lrasd_software,
+  author       = {Liao, Junhua},
+  title        = {{LR-ASD}: Code and Model Weights for Active Speaker Detection},
+  year         = {2025},
+  howpublished = {GitHub},
+  url          = {https://github.com/Junhua-Liao/LR-ASD}
 }
 
 @article{liao2025lrasd,

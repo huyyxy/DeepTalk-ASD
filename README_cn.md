@@ -194,7 +194,7 @@ asd = ASDDetectorFactory(**config).create()
 
 ## 引用
 
-如果在研究中使用 DeepTalk-ASD，请引用本项目软件及其所用 LR-ASD 模型的原始论文。
+如果在研究中使用 DeepTalk-ASD，请引用本项目、[LR-ASD 的代码与模型权重](https://github.com/Junhua-Liao/LR-ASD)及其原始论文。
 
 ```bibtex
 @misc{deeptalkasd2026,
@@ -204,6 +204,14 @@ asd = ASDDetectorFactory(**config).create()
   howpublished = {GitHub},
   note         = {Computer software, version 0.3.3},
   url          = {https://github.com/huyyxy/DeepTalk-ASD}
+}
+
+@misc{liao2025lrasd_software,
+  author       = {Liao, Junhua},
+  title        = {{LR-ASD}: Code and Model Weights for Active Speaker Detection},
+  year         = {2025},
+  howpublished = {GitHub},
+  url          = {https://github.com/Junhua-Liao/LR-ASD}
 }
 
 @article{liao2025lrasd,
