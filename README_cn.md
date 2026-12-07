@@ -218,3 +218,20 @@ asd = ASDDetectorFactory(**config).create()
   doi     = {10.1007/s11263-025-02399-2}
 }
 ```
+
+人脸检测、跟踪和身份匹配使用 [InspireFace](https://github.com/HyperInspire/InspireFace) SDK 及其 Pikachu 模型包。文件校验值见[模型管理模块](src/deeptalk_asd/model_manager.py)。
+
+```bibtex
+@misc{hyperinspire_inspireface,
+  author = {{HyperInspire}},
+  title  = {{InspireFace}: Cross-Platform Face Recognition SDK},
+  url    = {https://github.com/HyperInspire/InspireFace}
+}
+
+@misc{hyperinspire_pikachu,
+  author = {{HyperInspire}},
+  title  = {{Pikachu}: Model Pack for {InspireFace}},
+  url    = {https://github.com/HyperInspire/InspireFace#preparation},
+  note   = {Model pack version 4.0}
+}
+```

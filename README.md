@@ -218,3 +218,20 @@ If you use DeepTalk-ASD in your research, cite the software and the paper descri
   doi     = {10.1007/s11263-025-02399-2}
 }
 ```
+
+Face detection, tracking and matching use the [InspireFace](https://github.com/HyperInspire/InspireFace) SDK and its Pikachu model pack. See the [model manager](src/deeptalk_asd/model_manager.py) for the file checksum.
+
+```bibtex
+@misc{hyperinspire_inspireface,
+  author = {{HyperInspire}},
+  title  = {{InspireFace}: Cross-Platform Face Recognition SDK},
+  url    = {https://github.com/HyperInspire/InspireFace}
+}
+
+@misc{hyperinspire_pikachu,
+  author = {{HyperInspire}},
+  title  = {{Pikachu}: Model Pack for {InspireFace}},
+  url    = {https://github.com/HyperInspire/InspireFace#preparation},
+  note   = {Model pack version 4.0}
+}
+```
