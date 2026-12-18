@@ -1,64 +1,49 @@
-import { SpeakerHandoff, TURN_SILENCE } from "./handoff.js";
+import { SpeakerHandoff, TURN_SILENCE, EVIDENCE_TIMEOUT } from "./handoff.js";
 import { setupLanguage, setText, t } from "./i18n.js";
 import { AudioHistory } from "./audio.js";
 import { FaceTracks, alignedFrames, FPS, WINDOW, PIXELS } from "./tracks.js";
+import { paintStandbyWaves, drawRollingBars } from "./art.js";
 
-const el = id => document.getElementById(id);
+const el = (id) => document.getElementById(id);
 const video = document.querySelector("video");
-const viewport = el("viewport");
+const viewport = el("stage");
 const duration = WINDOW / FPS;
-const BAR_COUNT = 24;
-const PLAY_ICON = '<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><polygon points="6,4 20,12 6,20"/></svg>';
-const STOP_ICON = '<svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor"><rect x="5" y="5" width="14" height="14" rx="2.5"/></svg>';
+const HISTORY_BARS = 100; // 10 seconds at 100 ms per bar
+const SAMPLE_MS = 100;
+
 let current = null;
+let mirrored = true;
+let waveRaf = 0;
 
-// Initialize 24-bar audio level visualizer
-const meterContainer = el("meter-bars");
-const meterBars = Array.from({ length: BAR_COUNT }, () => {
-  const bar = document.createElement("span");
-  bar.className = "meter-bar";
-  meterContainer.append(bar);
-  return bar;
-});
+const micHist = new Float32Array(HISTORY_BARS);
+const vadHist = new Uint8Array(HISTORY_BARS);
+let histHead = 0;
+let lastBarAt = 0;
 
-function resetMeter() {
-  el("db").value = "— dBFS";
-  meterContainer.setAttribute("aria-valuenow", "-60");
-  for (const bar of meterBars) {
-    bar.style.height = "18%";
-    bar.className = "meter-bar";
-  }
+const RESOURCES = [
+  { id: "faceRuntime", key: "resFaceRuntime", expected: 0 },
+  { id: "silero_vad", key: "resVad", expected: 2327524 },
+  { id: "pikachu", key: "resPikachu", expected: 16783360 },
+  { id: "audio_frontend", key: "resAudioFrontend", expected: 929016 },
+  { id: "visual_frontend", key: "resVisualFrontend", expected: 1603451 },
+  { id: "av_backend", key: "resAvBackend", expected: 832913 },
+];
+
+function setStatus(key, tone = "") {
+  const status = el("status");
+  setText(status, key);
+  status.className = tone;
 }
 
-function updateMeter(session, db) {
-  session.meterHistory.shift();
-  session.meterHistory.push(db);
-  el("db").value = Math.round(db) + " dBFS";
-  meterContainer.setAttribute("aria-valuenow", String(Math.round(db)));
-  for (let i = 0; i < BAR_COUNT; i++) {
-    const value = session.meterHistory[i];
-    const norm = Math.max(0, Math.min(1, (value + 60) / 54));
-    const bar = meterBars[i];
-    bar.style.height = Math.round(16 + norm * 84) + "%";
-    if (norm > 0.85) bar.className = "meter-bar peak";
-    else if (norm > 0.08) bar.className = "meter-bar active";
-    else bar.className = "meter-bar";
-  }
-}
-
-function setPhase(phase) {
-  setText(el("phase"), phase);
-  el("phase-pill").dataset.phase = phase;
-}
-
-function setToggleUI(running) {
-  setText(el("toggle-label"), running ? "stop" : "start");
-  el("toggle-icon").innerHTML = running ? STOP_ICON : PLAY_ICON;
-  el("toggle").classList.toggle("running", running);
+function syncMirrorUI() {
+  const button = el("mirror");
+  button.classList.toggle("active", mirrored);
+  button.setAttribute("aria-pressed", String(mirrored));
+  video.classList.toggle("unmirrored", !mirrored);
 }
 
 function fitVideo() {
-  if (!video.videoWidth) return;
+  if (!video.videoWidth || !video.videoHeight) return;
   const scale = Math.min(viewport.clientWidth / video.videoWidth, viewport.clientHeight / video.videoHeight);
   el("frame").style.width = video.videoWidth * scale + "px";
   el("frame").style.height = video.videoHeight * scale + "px";
@@ -73,15 +58,6 @@ function canvas(width, height) {
   return element.getContext("2d", { willReadFrequently: true });
 }
 
-const RESOURCES = [
-  { id: "faceRuntime", key: "resFaceRuntime" },
-  { id: "silero_vad", key: "resVad" },
-  { id: "pikachu", key: "resPikachu" },
-  { id: "audio_frontend", key: "resAudioFrontend" },
-  { id: "visual_frontend", key: "resVisualFrontend" },
-  { id: "av_backend", key: "resAvBackend" },
-];
-
 function formatMB(bytes) {
   return (bytes / (1024 * 1024)).toFixed(1);
 }
@@ -89,79 +65,147 @@ function formatMB(bytes) {
 function createLoadingState() {
   const map = new Map();
   for (const item of RESOURCES) {
-    map.set(item.id, { ...item, state: "pending", loaded: 0, total: 0 });
+    map.set(item.id, { ...item, state: "pending", loaded: 0, total: item.expected });
   }
   return map;
 }
 
-function renderLoading(session) {
-  if (!session?.resources) return;
-  const list = el("loading-list");
-  if (!session.loadingRows) {
-    session.loadingRows = new Map();
-    list.replaceChildren();
-    for (const item of RESOURCES) {
-      const li = document.createElement("li");
-      li.className = "loading-item";
-      const left = document.createElement("span");
-      left.className = "loading-item-left";
-      const dot = document.createElement("i");
-      dot.className = "loading-dot";
-      dot.setAttribute("aria-hidden", "true");
-      const label = document.createElement("span");
-      left.append(dot, label);
-      const meta = document.createElement("span");
-      meta.className = "loading-item-meta";
-      li.append(left, meta);
-      list.append(li);
-      session.loadingRows.set(item.id, { li, label, meta });
+function ensureLoadingRows(session) {
+  if (session.loadingRows) return session.loadingRows;
+  const rows = new Map();
+  for (const item of RESOURCES) {
+    const li = document.querySelector(`#loading-list [data-res="${item.id}"]`);
+    if (li) {
+      const meta = li.querySelector(".loading-item-meta");
+      delete meta.dataset.i18n;
+      rows.set(item.id, {
+        li,
+        label: li.querySelector(".m-name"),
+        meta,
+      });
     }
   }
+  session.loadingRows = rows;
+  return rows;
+}
 
-  let progressSum = 0;
+function renderLoading(session) {
+  if (!session?.resources) return;
+  const rows = ensureLoadingRows(session);
+  const RUNTIME_WEIGHT = 2552812;
+  let weightedDone = 0;
+  let weightedTotal = 0;
   let downloadedBytes = 0;
   let totalBytes = 0;
 
   for (const item of RESOURCES) {
     const state = session.resources.get(item.id);
-    const row = session.loadingRows.get(item.id);
+    const row = rows.get(item.id);
+    if (!row) continue;
     row.label.textContent = t(item.key);
-    downloadedBytes += state.loaded;
-    totalBytes += state.total;
+
+    const itemTotal = state.total > 0 ? Math.max(state.total, state.loaded) : 0;
+    const itemLoaded = itemTotal > 0 ? Math.min(state.loaded, itemTotal) : state.loaded;
+    downloadedBytes += itemLoaded;
+    totalBytes += itemTotal;
+
+    const weight = item.id === "faceRuntime" ? RUNTIME_WEIGHT : (itemTotal || 1024 * 1024);
+    weightedTotal += weight;
 
     if (state.state === "ready") {
       row.li.className = "loading-item ready";
-      row.meta.textContent = state.total > 0
-        ? formatMB(state.total) + " MB · " + t("resReady")
+      row.meta.textContent = itemTotal > 0
+        ? formatMB(itemTotal) + " MB · " + t("resReady")
         : t("resReady");
-      progressSum += 1;
+      weightedDone += weight;
     } else if (state.state === "downloading") {
       row.li.className = "loading-item active";
-      row.meta.textContent = state.total > 0
-        ? formatMB(state.loaded) + " / " + formatMB(state.total) + " MB"
-        : formatMB(state.loaded) + " MB";
-      const ratio = state.total > 0 ? Math.min(1, state.loaded / state.total) : 0.35;
-      progressSum += ratio * 0.85;
+      row.meta.textContent = itemTotal > 0
+        ? formatMB(itemLoaded) + " / " + formatMB(itemTotal) + " MB"
+        : formatMB(itemLoaded) + " MB";
+      const ratio = itemTotal > 0 ? Math.min(1, itemLoaded / itemTotal) : 0.35;
+      weightedDone += weight * ratio * 0.85;
     } else if (state.state === "initializing") {
       row.li.className = "loading-item active";
       row.meta.textContent = t("resInitializing");
-      progressSum += 0.92;
+      weightedDone += weight * 0.92;
     } else if (state.state === "loading") {
       row.li.className = "loading-item active";
       row.meta.textContent = t("resLoading");
-      progressSum += 0.45;
+      weightedDone += weight * 0.45;
     } else {
       row.li.className = "loading-item";
       row.meta.textContent = t("resPending");
     }
   }
 
-  const pct = Math.min(100, Math.round((progressSum / RESOURCES.length) * 100));
+  const pct = Math.min(100, Math.round((weightedDone / Math.max(1, weightedTotal)) * 100));
   el("loading-fill").style.width = pct + "%";
   el("loading-progress").setAttribute("aria-valuenow", String(pct));
+  const safeLoaded = totalBytes > 0 ? Math.min(downloadedBytes, totalBytes) : downloadedBytes;
   el("loading-summary").value = totalBytes > 0
-    ? formatMB(downloadedBytes) + " / " + formatMB(totalBytes) + " MB · " + pct + "%"
+    ? formatMB(safeLoaded) + " / " + formatMB(totalBytes) + " MB · " + pct + "%"
     : pct + "%";
+}
+
+function rmsToLevel(rms) {
+  if (rms < 1e-4) return 0;
+  const db = 20 * Math.log10(rms);
+  return Math.max(0, Math.min(1, (db + 54) / 46));
+}
+
+function formatDb(rms) {
+  if (rms < 1e-4) return "— dBFS";
+  return Math.max(-60, Math.round(20 * Math.log10(rms))) + " dBFS";
+}
+
+function resetWaves() {
+  micHist.fill(0);
+  vadHist.fill(0);
+  histHead = 0;
+  lastBarAt = 0;
+  el("db").value = "— dBFS";
+  el("vad-dot").classList.remove("speaking");
+  const vadState = el("vad-state");
+  vadState.classList.remove("speaking");
+  setText(vadState, "vadQuiet");
+}
+
+function waveLoop(now) {
+  const session = current;
+  if (!session || session.busy || !session.audio) {
+    waveRaf = 0;
+    return;
+  }
+  const time = session.context?.currentTime ?? 0;
+  const voiced = !!(session.turn.confirmed && time - session.turn.lastVoice < TURN_SILENCE);
+  const rms = session.audio.level;
+  const level = rmsToLevel(rms);
+  session.micPeak = Math.max(session.micPeak, level);
+  session.vadPeak ||= voiced;
+
+  if (!lastBarAt) lastBarAt = now;
+  const elapsed = now - lastBarAt;
+  if (elapsed >= SAMPLE_MS) {
+    const steps = Math.min(HISTORY_BARS, Math.floor(elapsed / SAMPLE_MS));
+    for (let i = 0; i < steps; i++) {
+      micHist[histHead] = i === 0 ? session.micPeak : level;
+      vadHist[histHead] = (i === 0 ? session.vadPeak : voiced) ? 1 : 0;
+      histHead = (histHead + 1) % HISTORY_BARS;
+    }
+    session.micPeak = 0;
+    session.vadPeak = false;
+    lastBarAt += steps * SAMPLE_MS;
+    if (!document.hidden) {
+      el("db").value = formatDb(rms);
+      el("vad-dot").classList.toggle("speaking", voiced);
+      const vadState = el("vad-state");
+      vadState.classList.toggle("speaking", voiced);
+      setText(vadState, voiced ? "vadSpeech" : "vadQuiet");
+      drawRollingBars(el("micWave"), micHist, vadHist, histHead);
+    }
+  }
+  waveRaf = requestAnimationFrame(waveLoop);
 }
 
 // Each worker accepts one request at a time. Camera preview and PCM capture
@@ -179,7 +223,7 @@ class ModelWorker {
       if (data.error) pending?.reject(new Error(data.error));
       else pending?.resolve(data.result);
     };
-    this.worker.onerror = event => this.pending?.reject(new Error(event.message || "workerError"));
+    this.worker.onerror = (event) => this.pending?.reject(new Error(event.message || "workerError"));
   }
 
   request(data, transfer = []) {
@@ -211,19 +255,23 @@ function faceCrop(ctx, { box: [left, top, right, bottom], mouth }) {
 }
 
 function drawThumb(ctx, [left, top, right, bottom]) {
-  if (!video.videoWidth) return;
+  if (video.readyState < 2 || !video.videoWidth || !video.videoHeight) return false;
   const w = video.videoWidth, h = video.videoHeight;
   const bw = (right - left) * w, bh = (bottom - top) * h;
-  const pad = Math.max(bw, bh) * 0.12;
-  const sx = Math.max(0, left * w - pad);
-  const sy = Math.max(0, top * h - pad);
-  const sw = Math.min(w - sx, bw + pad * 2);
-  const sh = Math.min(h - sy, bh + pad * 2);
+  const cx = (left + right) * 0.5 * w;
+  const cy = (top + bottom) * 0.5 * h;
+  const size = Math.min(w, h, Math.max(bw, bh) * 1.24);
+  const sx = Math.max(0, Math.min(w - size, cx - size * 0.5));
+  const sy = Math.max(0, Math.min(h - size, cy - size * 0.5));
   ctx.save();
-  ctx.translate(ctx.canvas.width, 0);
-  ctx.scale(-1, 1);
-  ctx.drawImage(video, sx, sy, sw, sh, 0, 0, ctx.canvas.width, ctx.canvas.height);
+  ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height);
+  if (mirrored) {
+    ctx.translate(ctx.canvas.width, 0);
+    ctx.scale(-1, 1);
+  }
+  ctx.drawImage(video, sx, sy, size, size, 0, 0, ctx.canvas.width, ctx.canvas.height);
   ctx.restore();
+  return true;
 }
 
 function createPersonCard(track) {
@@ -232,8 +280,8 @@ function createPersonCard(track) {
 
   const thumb = document.createElement("canvas");
   thumb.className = "person-thumb";
-  thumb.width = 56;
-  thumb.height = 56;
+  thumb.width = 112;
+  thumb.height = 112;
 
   const info = document.createElement("div");
   info.className = "person-info";
@@ -260,35 +308,44 @@ function createPersonCard(track) {
   info.append(top, scoreRow);
   card.append(thumb, info);
 
-  return { id: track.id, card, thumbCtx: thumb.getContext("2d"), name, badge, fill, num };
+  return { id: track.id, card, thumbCtx: thumb.getContext("2d"), name, badge, fill, num, age: 0 };
 }
 
 function render(session, time) {
-  const active = session.tracks.visible.filter(track => time - track.seen <= 0.35);
+  const active = session.tracks.visible.filter((track) => time - track.seen <= 0.35);
   const audible = session.turn.confirmed && time - session.turn.lastVoice < TURN_SILENCE;
 
-  const states = active.map(track => {
-    const recent = time - track.scoredAt <= 0.85;
-    const label = audible && track === session.turn.primary ? "speaking" :
-      (audible && !recent ? "analyzing" : "quiet");
-    const scoreText = recent && track.score !== null
-      ? (track.score >= 0 ? "+" : "") + track.score.toFixed(1)
-      : "—";
+  const states = active.map((track) => {
+    const recent = time - track.scoredAt < EVIDENCE_TIMEOUT;
+    const label = audible && track === session.turn.primary
+      ? "speaking"
+      : (audible && !recent ? "analyzing" : "quiet");
+    let scoreText = "—";
+    if (recent && track.score !== null) {
+      const rounded = Math.abs(track.score) < 0.05 ? 0 : track.score;
+      scoreText = (rounded > 0 ? "+" : "") + rounded.toFixed(1);
+    }
     const pct = recent && track.score !== null
       ? Math.max(6, Math.min(100, Math.round(((track.score + 4) / 8) * 100)))
       : 0;
     return { label, scoreText, pct };
   });
 
-  const key = active.map((track, i) => [track.id, track.box, states[i].label, states[i].scoreText].join("/")).join("|");
+  const key = [
+    mirrored ? 1 : 0,
+    ...active.map((track, i) => [track.id, track.box, states[i].label, states[i].scoreText].join("/")),
+  ].join("|");
+
   if (key !== session.drawn) {
     session.drawn = key;
-    el("count").value = active.length;
-    setText(el("no-faces-text"), "noFaces");
+    el("count").value = String(active.length);
+    setText(el("no-faces-title"), "noFaces");
+    setText(el("no-faces-text"), "noFacesHint");
     el("no-faces").hidden = active.length > 0;
+    el("people").hidden = active.length === 0;
     el("boxes").replaceChildren();
 
-    const activeIds = new Set(active.map(track => track.id));
+    const activeIds = new Set(active.map((track) => track.id));
     for (const [id, entry] of session.cards) {
       if (!activeIds.has(id)) {
         entry.card.remove();
@@ -301,10 +358,11 @@ function render(session, time) {
       const { label, scoreText, pct } = states[i];
       const boxState = label === "speaking" ? "speaking" : "quiet";
 
+      const boxLeft = mirrored ? 1 - x2 : x1;
       const box = document.createElement("div");
-      box.className = "box " + boxState;
+      box.className = "box " + boxState + (y1 < 0.08 ? " inside-top" : "") + (boxLeft > 0.62 ? " align-right" : "");
       Object.assign(box.style, {
-        left: (1 - x2) * 100 + "%",
+        left: boxLeft * 100 + "%",
         top: y1 * 100 + "%",
         width: (x2 - x1) * 100 + "%",
         height: (y2 - y1) * 100 + "%",
@@ -319,7 +377,6 @@ function render(session, time) {
         entry = createPersonCard(track);
         session.cards.set(track.id, entry);
         el("people").append(entry.card);
-        drawThumb(entry.thumbCtx, track.box);
       }
       entry.card.className = "person-card " + label;
       entry.name.textContent = t("face") + " #" + track.id;
@@ -329,29 +386,15 @@ function render(session, time) {
     });
   }
 
-  // Refresh face crop thumbnails smoothly at ~6 FPS
-  if (time - session.lastThumb >= 0.16) {
-    session.lastThumb = time;
-    for (const track of active) {
-      const entry = session.cards.get(track.id);
-      if (entry) drawThumb(entry.thumbCtx, track.box);
+  // Refresh face thumbnails after camera auto-exposure stabilizes (frames 12 & 30).
+  for (const track of active) {
+    const entry = session.cards.get(track.id);
+    if (!entry) continue;
+    if (entry.age === 0 || entry.age === 12 || entry.age === 30) {
+      if (drawThumb(entry.thumbCtx, track.box)) entry.age += 1;
+    } else if (entry.age < 32) {
+      entry.age += 1;
     }
-  }
-
-  // Update live 24-bar audio equalizer
-  if (time - session.lastMeter >= 0.08) {
-    session.lastMeter = time;
-    const db = Math.max(-60, 20 * Math.log10(session.audio.level));
-    updateMeter(session, db);
-  }
-
-  // Update FPS indicator once per second
-  session.frameCount += 1;
-  if (time - session.lastFps >= 1.0) {
-    const fps = Math.round(session.frameCount / (time - session.lastFps));
-    el("fps").textContent = fps + " FPS";
-    session.frameCount = 0;
-    session.lastFps = time;
   }
 }
 
@@ -378,6 +421,8 @@ async function evaluate(session, time) {
   try {
     const revision = session.turn.revision;
     const end = Math.min(time, session.turn.lastVoice);
+    // A delayed VAD worker can expose the same audio window on multiple ticks.
+    if (end <= session.turn.lastCheck) return;
     const start = end - duration;
     const faces = [];
     for (const track of session.tracks.visible) {
@@ -388,22 +433,28 @@ async function evaluate(session, time) {
       selected.forEach((image, index) => pixels.set(image, index * PIXELS));
       faces.push({ id: track.id, pixels });
     }
-    if (!faces.length) { session.turn.pending = null; return; }
+    if (!faces.length) return session.turn.select(new Map(), end);
     const pcm = await session.audio.window(start, duration);
-    if (!pcm || current !== session) return;
-    const results = await session.asd.request({ type: "classify", pcm, faces },
-      [pcm.buffer, ...faces.map(face => face.pixels.buffer)]);
-    if (current !== session || revision !== session.turn.revision ||
-        session.context.currentTime - end >= 0.85) return;
+    if (current !== session || revision !== session.turn.revision) return;
+    if (!pcm) return session.turn.select(new Map(), end);
+    const results = await session.asd.request(
+      { type: "classify", pcm, faces },
+      [pcm.buffer, ...faces.map((face) => face.pixels.buffer)],
+    );
+    if (
+      current !== session ||
+      revision !== session.turn.revision ||
+      session.context.currentTime - end >= EVIDENCE_TIMEOUT
+    ) return;
     const scores = new Map();
     for (const { id, score } of results) {
-      const track = session.tracks.visible.find(item => item.id === id);
+      const track = session.tracks.visible.find((item) => item.id === id);
       if (track && track.segmentStart <= start + 0.06) {
         Object.assign(track, { score, scoredAt: end });
         scores.set(track, score);
       }
     }
-    session.turn.select(scores);
+    session.turn.select(scores, end);
   } finally {
     session.scoring = false;
   }
@@ -426,19 +477,34 @@ function tick(session, now, metadata) {
       if (ctx.canvas.height !== height) ctx.canvas.height = height;
       ctx.drawImage(video, 0, 0, width, height);
       const rgba = ctx.getImageData(0, 0, width, height).data;
-      session.face.request({ type: "detect", rgba, width, height, time }, [rgba.buffer]).then(faces => {
+      session.face.request({ type: "detect", rgba, width, height, time }, [rgba.buffer]).then((faces) => {
         if (current === session) session.tracks.update(faces, time);
-      }).catch(error => fail(session, error)).finally(() => { session.detecting = false; });
+      }).catch((error) => fail(session, error)).finally(() => { session.detecting = false; });
     }
     for (const track of session.tracks.visible) {
       if (time - track.seen > 0.35) continue;
       track.frames.push({ time, pixels: faceCrop(session.crop, track) });
       while (track.frames[0].time < time - 1.4) track.frames.shift();
     }
-    if (!session.scoring && time - session.lastScore >= 0.12 - 1e-6 &&
-        session.turn.confirmed && session.turn.speaking && time - session.turn.lastVoice < TURN_SILENCE && session.tracks.visible.length) {
-      evaluate(session, time).catch(error => fail(session, error));
+    if (
+      !session.scoring &&
+      time - session.lastScore >= 0.12 - 1e-6 &&
+      session.turn.confirmed &&
+      session.turn.speaking &&
+      time - session.turn.lastVoice < TURN_SILENCE
+    ) {
+      evaluate(session, time).catch((error) => fail(session, error));
     }
+    session.turn.expire(time);
+
+    session.frameCount += 1;
+    if (time - session.lastFps >= 1.0) {
+      const fps = Math.round(session.frameCount / (time - session.lastFps));
+      el("fps").textContent = fps + " FPS";
+      session.frameCount = 0;
+      session.lastFps = time;
+    }
+
     render(session, time);
     scheduleFrame(session);
   } catch (error) {
@@ -450,45 +516,60 @@ function scheduleFrame(session) {
   if (video.requestVideoFrameCallback) {
     session.callback = video.requestVideoFrameCallback((now, metadata) => tick(session, now, metadata));
   } else {
-    session.raf = requestAnimationFrame(now => {
+    session.raf = requestAnimationFrame((now) => {
       if (current !== session) return;
       if (video.currentTime !== session.lastMediaTime) {
         session.lastMediaTime = video.currentTime;
         tick(session, now, {});
-      } else scheduleFrame(session);
+      } else {
+        scheduleFrame(session);
+      }
     });
   }
 }
 
-function stop(message = "stopped") {
+function stop(message = "stopped", isError = false) {
   const session = current;
   if (!session) return;
   current = null;
+  if (waveRaf) {
+    cancelAnimationFrame(waveRaf);
+    waveRaf = 0;
+  }
   if (session.callback !== undefined) video.cancelVideoFrameCallback(session.callback);
   if (session.raf !== undefined) cancelAnimationFrame(session.raf);
   session.face?.close();
   session.asd?.close();
   session.vad?.close();
-  session.stream?.getTracks().forEach(track => track.stop());
+  session.stream?.getTracks().forEach((track) => track.stop());
   session.capture?.port.close();
   session.capture?.disconnect();
   session.source?.disconnect();
   session.context?.close().catch(() => {});
   video.srcObject = null;
-  viewport.classList.remove("live");
-  el("frame").hidden = true;
+
+  document.body.classList.remove("is-live", "is-starting");
+  viewport.classList.remove("is-loading");
+  el("viewerBar").hidden = true;
+  el("mirror").hidden = true;
+  el("stop").hidden = true;
   el("fps").hidden = true;
+  el("frame").hidden = true;
   el("loading").hidden = true;
-  el("empty").hidden = false;
+  el("waves").hidden = true;
+  el("viewerFoot").hidden = true;
+  el("welcome").hidden = false;
+  el("start-btn").disabled = false;
   el("boxes").replaceChildren();
   el("people").replaceChildren();
+  el("people").hidden = true;
   el("count").value = "0";
-  resetMeter();
+  resetWaves();
+  el("guide").hidden = false;
+  setText(el("no-faces-title"), "waitingTitle");
   setText(el("no-faces-text"), "waiting");
   el("no-faces").hidden = false;
-  setPhase("idle");
-  setText(el("status"), message);
-  setToggleUI(false);
+  setStatus(message, isError ? "is-error" : "");
 }
 
 function fail(session, error) {
@@ -500,34 +581,40 @@ function fail(session, error) {
   };
   const modelErrors = ["unsupported", "workerError", "invalidScore"];
   console.error(error);
-  stop(messages[error.name] || (modelErrors.includes(error.message) ? error.message : "failed"));
+  stop(messages[error.name] || (modelErrors.includes(error.message) ? error.message : "failed"), true);
 }
 
 async function start() {
   if (current) return;
   const session = {
+    busy: true,
     tracks: new FaceTracks(),
     turn: new SpeakerHandoff(),
     voiceQueue: [],
     crop: canvas(112, 112),
-    detectorImage: canvas(320, 240),
+    detectorImage: canvas(1, 1),
     cards: new Map(),
-    meterHistory: new Array(BAR_COUNT).fill(-60),
     lastScore: -Infinity,
     lastDetect: -Infinity,
-    lastMeter: -Infinity,
-    lastThumb: -Infinity,
     lastFps: 0,
     frameCount: 0,
+    micPeak: 0,
+    vadPeak: false,
   };
   current = session;
-  setToggleUI(true);
-  setPhase("preparing");
+  document.body.classList.add("is-starting");
+  el("start-btn").disabled = true;
+  el("viewerBar").hidden = false;
+  setText(el("liveState"), "preparing");
+  el("fps").hidden = true;
+  el("mirror").hidden = true;
+  el("stop").hidden = false;
+
   try {
     if (!navigator.mediaDevices?.getUserMedia || !window.AudioWorkletNode) {
       throw new Error("unsupported");
     }
-    setText(el("status"), "requesting");
+    setStatus("requesting");
     session.context = new AudioContext({ sampleRate: 16000 });
     const resumed = session.context.resume();
     resumed.catch(() => {}); // stop() may close the context during the permission prompt.
@@ -535,51 +622,86 @@ async function start() {
       video: { width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 25 } },
       audio: { channelCount: { ideal: 1 } },
     });
-    if (current !== session) { stream.getTracks().forEach(track => track.stop()); return; }
+    if (current !== session) {
+      stream.getTracks().forEach((track) => track.stop());
+      return;
+    }
     session.stream = stream;
-    for (const track of stream.getTracks()) track.onended = () => {
-      if (current === session) stop("disconnected");
-    };
+    for (const track of stream.getTracks()) {
+      track.onended = () => {
+        if (current === session) stop("disconnected", true);
+      };
+    }
     video.srcObject = stream;
-    setText(el("status"), "loading");
+    setStatus("loading");
     session.resources = createLoadingState();
-    el("empty").hidden = true;
+    el("welcome").hidden = true;
     el("loading").hidden = false;
+    viewport.classList.add("is-loading");
     renderLoading(session);
+
     const onProgress = ({ item, state, loaded = 0, total = 0 }) => {
       if (current !== session) return;
       const entry = session.resources.get(item);
       if (!entry) return;
       entry.state = state;
-      if (loaded) entry.loaded = loaded;
-      if (total) entry.total = total;
+      if (state === "ready" || state === "initializing") {
+        if (loaded > 0) entry.total = loaded;
+        entry.loaded = entry.total;
+      } else {
+        if (total > 0) entry.total = Math.max(total, loaded);
+        if (loaded >= 0) entry.loaded = entry.total > 0 ? Math.min(loaded, entry.total) : loaded;
+      }
       renderLoading(session);
     };
+
     session.face = new ModelWorker("./inspire-worker.js", onProgress);
     session.vad = new ModelWorker("./inference.js", onProgress);
     session.asd = new ModelWorker("./inference.js", onProgress);
-    await Promise.all([resumed, video.play(), session.face.request({ type: "load", role: "face" }),
-      session.vad.request({ type: "load", role: "vad" }), session.asd.request({ type: "load", role: "asd" }), session.context.audioWorklet.addModule("./pcm-worklet.js")]);
+    await Promise.all([
+      resumed,
+      video.play(),
+      session.face.request({ type: "load", role: "face" }),
+      session.vad.request({ type: "load", role: "vad" }),
+      session.asd.request({ type: "load", role: "asd" }),
+      session.context.audioWorklet.addModule("./pcm-worklet.js"),
+    ]);
     if (current !== session) return;
+
     session.audio = new AudioHistory(session.context.sampleRate);
     session.source = session.context.createMediaStreamSource(stream);
     session.capture = new AudioWorkletNode(session.context, "pcm-capture", { channelCount: 1, channelCountMode: "explicit" });
     session.capture.port.onmessage = ({ data }) => {
       if (current !== session) return;
       session.audio.append(data);
+      session.micPeak = Math.max(session.micPeak, rmsToLevel(session.audio.level));
       session.voiceQueue.push(data);
-      if (!session.processingVoice) processVoice(session).catch(error => fail(session, error));
+      if (!session.processingVoice) processVoice(session).catch((error) => fail(session, error));
     };
     session.source.connect(session.capture).connect(session.context.destination);
+
+    session.busy = false;
     session.lastFps = session.context.currentTime;
-    setPhase("running");
-    setText(el("status"), "guidance");
-    viewport.classList.add("live");
-    el("loading").hidden = true;
-    el("empty").hidden = true;
-    el("frame").hidden = false;
+    document.body.classList.remove("is-starting");
+    document.body.classList.add("is-live");
+    setText(el("liveState"), "liveView");
     el("fps").hidden = false;
     el("fps").textContent = "— FPS";
+    el("mirror").hidden = false;
+    syncMirrorUI();
+    el("loading").hidden = true;
+    viewport.classList.remove("is-loading");
+    el("frame").hidden = false;
+    el("waves").hidden = false;
+    el("viewerFoot").hidden = false;
+    el("guide").hidden = true;
+    setText(el("no-faces-title"), "noFaces");
+    setText(el("no-faces-text"), "noFacesHint");
+    setStatus("guidance", "is-live");
+
+    resetWaves();
+    drawRollingBars(el("micWave"), micHist, vadHist, histHead);
+    if (!waveRaf) waveRaf = requestAnimationFrame(waveLoop);
     fitVideo();
     scheduleFrame(session);
   } catch (error) {
@@ -587,15 +709,28 @@ async function start() {
   }
 }
 
-el("toggle").addEventListener("click", () => current ? stop() : start());
-el("empty-start").addEventListener("click", () => start());
+el("start-btn").addEventListener("click", () => start());
+el("stop").addEventListener("click", () => stop());
+el("mirror").addEventListener("click", () => {
+  mirrored = !mirrored;
+  syncMirrorUI();
+  if (!current || current.busy) return;
+  for (const track of current.tracks.visible) {
+    const entry = current.cards.get(track.id);
+    if (entry) drawThumb(entry.thumbCtx, track.box);
+  }
+  current.drawn = null;
+  render(current, current.context.currentTime);
+});
 window.addEventListener("pagehide", () => stop());
 
+paintStandbyWaves();
+syncMirrorUI();
 setupLanguage(() => {
   if (current?.resources && !el("loading").hidden) {
     renderLoading(current);
   }
-  if (current?.audio) {
+  if (current && !current.busy && current.audio) {
     current.drawn = null;
     render(current, current.context.currentTime);
   }

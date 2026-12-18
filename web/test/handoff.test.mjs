@@ -24,3 +24,30 @@ test("a pause keeps the primary, breaks a weak challenge and expires the turn", 
   assert.equal(turn.primary, null);
   assert.equal(turn.confirmed, false);
 });
+
+test("weak entry, rejection on the third miss and reentry during speech", () => {
+  const turn = new SpeakerHandoff();
+  const steps = [
+    [[[7, 0.01]], null], [[[7, 0.5]], null], [[[8, 0.5]], null],
+    [[[8, 0.5]], 8], [[[8, -1]], 8], [[], 8],
+    [[[8, 0], [7, 0.01]], null], [[[7, 0.75]], 7],
+  ];
+  steps.forEach(([scores, expected], i) => {
+    turn.select(new Map(scores), 1 + i * 0.12);
+    assert.equal(turn.primary, expected);
+  });
+});
+
+test("positive evidence and pauses break misses, stalled scoring expires", () => {
+  const turn = new SpeakerHandoff();
+  turn.select(new Map([[7, 1]]), 1);
+  [[], [], [[7, 0.4]], [], []].forEach((scores, i) =>
+    turn.select(new Map(scores), 1.12 + i * 0.12));
+  turn.observe(0, 1.7);
+  turn.select(new Map([[7, -1]]), 1.8);
+  assert.equal(turn.primary, 7);
+  turn.expire(2.7);
+  assert.equal(turn.primary, null);
+  turn.select(new Map([[7, 0.6]]), 2.8);
+  assert.equal(turn.primary, null);
+});

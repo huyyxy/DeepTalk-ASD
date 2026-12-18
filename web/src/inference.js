@@ -9,22 +9,31 @@ ort.env.wasm.wasmPaths = new URL("./runtime/", import.meta.url).href;
 const models = {};
 const tensor = (data, dims) => new ort.Tensor("float32", data, dims);
 
+const EXPECTED_BYTES = {
+  silero_vad: 2327524,
+  audio_frontend: 929016,
+  visual_frontend: 1603451,
+  av_backend: 832913,
+};
+
 function report(item, state, loaded = 0, total = 0) {
   self.postMessage({ progress: { item, state, loaded, total } });
 }
 
 async function load(role) {
   const names = role === "vad" ? ["silero_vad"] : ["audio_frontend", "visual_frontend", "av_backend"];
-  for (const name of names) {
+  const downloads = await Promise.all(names.map(async (name) => {
+    const expected = EXPECTED_BYTES[name] || 0;
     const url = new URL("./models/" + name + ".onnx", import.meta.url);
-    let bytesTotal = 0;
     const bytes = await fetchWithProgress(url, (loaded, total) => {
-      bytesTotal = total || loaded;
-      report(name, "downloading", loaded, bytesTotal);
-    });
-    report(name, "initializing", bytes.byteLength, bytesTotal || bytes.byteLength);
+      report(name, "downloading", loaded, total || expected || loaded);
+    }, expected);
+    return [name, bytes];
+  }));
+  for (const [name, bytes] of downloads) {
+    report(name, "initializing", bytes.byteLength, bytes.byteLength);
     models[name] = await ort.InferenceSession.create(bytes, { executionProviders: ["wasm"] });
-    report(name, "ready", bytes.byteLength, bytesTotal || bytes.byteLength);
+    report(name, "ready", bytes.byteLength, bytes.byteLength);
   }
 }
 

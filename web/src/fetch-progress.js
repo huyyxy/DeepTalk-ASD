@@ -1,20 +1,24 @@
-export async function fetchWithProgress(url, onProgress) {
+export async function fetchWithProgress(url, onProgress, expectedBytes = 0) {
   const response = await fetch(url);
   if (!response.ok) {
     const name = url.pathname.split("/").pop() || "resource";
     throw new Error(name + " HTTP " + response.status);
   }
-  const total = Number(response.headers.get("content-length")) || 0;
+  const headerTotal = Number(response.headers.get("content-length")) || 0;
+  const encoded = !!response.headers.get("content-encoding");
+  // GitHub Pages compresses model assets with gzip, so Content-Length reflects
+  // wire size while ReadableStream yields decompressed bytes.
+  const baseTotal = encoded ? expectedBytes : (headerTotal || expectedBytes);
   if (!response.body) {
     const bytes = new Uint8Array(await response.arrayBuffer());
-    onProgress(bytes.byteLength, total || bytes.byteLength);
+    onProgress(bytes.byteLength, bytes.byteLength);
     return bytes;
   }
   const reader = response.body.getReader();
   const chunks = [];
   let loaded = 0;
   let lastEmit = 0;
-  onProgress(0, total);
+  onProgress(0, baseTotal);
   while (true) {
     const { done, value } = await reader.read();
     if (done) break;
@@ -23,7 +27,7 @@ export async function fetchWithProgress(url, onProgress) {
     const now = performance.now();
     if (now - lastEmit >= 60) {
       lastEmit = now;
-      onProgress(loaded, total);
+      onProgress(loaded, baseTotal ? Math.max(baseTotal, loaded) : 0);
     }
   }
   const bytes = new Uint8Array(loaded);
@@ -32,6 +36,6 @@ export async function fetchWithProgress(url, onProgress) {
     bytes.set(chunk, offset);
     offset += chunk.byteLength;
   }
-  onProgress(loaded, total || loaded);
+  onProgress(loaded, loaded);
   return bytes;
 }
