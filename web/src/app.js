@@ -2,7 +2,7 @@ import { SpeakerHandoff, TURN_SILENCE, EVIDENCE_TIMEOUT } from "./handoff.js";
 import { setupLanguage, setText, t } from "./i18n.js";
 import { AudioHistory } from "./audio.js";
 import { FaceTracks, alignedFrames, FPS, WINDOW, PIXELS } from "./tracks.js";
-import { paintStandbyWaves, drawRollingBars } from "./art.js";
+import { drawRollingBars } from "./art.js";
 
 const el = (id) => document.getElementById(id);
 const video = document.querySelector("video");
@@ -10,6 +10,7 @@ const viewport = el("stage");
 const duration = WINDOW / FPS;
 const HISTORY_BARS = 100; // 10 seconds at 100 ms per bar
 const SAMPLE_MS = 100;
+const RUNTIME_WEIGHT = 2552812;
 
 let current = null;
 let mirrored = true;
@@ -21,16 +22,31 @@ let histHead = 0;
 let lastBarAt = 0;
 
 const RESOURCES = [
-  { id: "faceRuntime", key: "resFaceRuntime", expected: 0 },
-  { id: "silero_vad", key: "resVad", expected: 2327524 },
-  { id: "pikachu", key: "resPikachu", expected: 16783360 },
-  { id: "audio_frontend", key: "resAudioFrontend", expected: 929016 },
-  { id: "visual_frontend", key: "resVisualFrontend", expected: 1603451 },
-  { id: "av_backend", key: "resAvBackend", expected: 832913 },
+  { id: "faceRuntime", expected: 0 },
+  { id: "silero_vad", expected: 2327524 },
+  { id: "pikachu", expected: 16783360 },
+  { id: "audio_frontend", expected: 929016 },
+  { id: "visual_frontend", expected: 1603451 },
+  { id: "av_backend", expected: 832913 },
 ];
 
-function setStatus(key, tone = "") {
+const LOADING_GROUPS = [
+  { id: "face", key: "groupFace", items: ["faceRuntime", "pikachu"] },
+  { id: "vad", key: "groupVad", items: ["silero_vad"] },
+  { id: "asd", key: "groupAsd", items: ["audio_frontend", "visual_frontend", "av_backend"] },
+];
+
+function setStatus(key = "", tone = "") {
+  const foot = el("inspectorFoot");
   const status = el("status");
+  if (!key) {
+    foot.hidden = true;
+    status.textContent = "";
+    delete status.dataset.i18n;
+    status.className = "";
+    return;
+  }
+  foot.hidden = false;
   setText(status, key);
   status.className = tone;
 }
@@ -73,12 +89,12 @@ function createLoadingState() {
 function ensureLoadingRows(session) {
   if (session.loadingRows) return session.loadingRows;
   const rows = new Map();
-  for (const item of RESOURCES) {
-    const li = document.querySelector(`#loading-list [data-res="${item.id}"]`);
+  for (const group of LOADING_GROUPS) {
+    const li = document.querySelector(`#loading-list [data-group="${group.id}"]`);
     if (li) {
       const meta = li.querySelector(".loading-item-meta");
       delete meta.dataset.i18n;
-      rows.set(item.id, {
+      rows.set(group.id, {
         li,
         label: li.querySelector(".m-name"),
         meta,
@@ -92,7 +108,6 @@ function ensureLoadingRows(session) {
 function renderLoading(session) {
   if (!session?.resources) return;
   const rows = ensureLoadingRows(session);
-  const RUNTIME_WEIGHT = 2552812;
   let weightedDone = 0;
   let weightedTotal = 0;
   let downloadedBytes = 0;
@@ -100,10 +115,6 @@ function renderLoading(session) {
 
   for (const item of RESOURCES) {
     const state = session.resources.get(item.id);
-    const row = rows.get(item.id);
-    if (!row) continue;
-    row.label.textContent = t(item.key);
-
     const itemTotal = state.total > 0 ? Math.max(state.total, state.loaded) : 0;
     const itemLoaded = itemTotal > 0 ? Math.min(state.loaded, itemTotal) : state.loaded;
     downloadedBytes += itemLoaded;
@@ -111,28 +122,51 @@ function renderLoading(session) {
 
     const weight = item.id === "faceRuntime" ? RUNTIME_WEIGHT : (itemTotal || 1024 * 1024);
     weightedTotal += weight;
-
     if (state.state === "ready") {
-      row.li.className = "loading-item ready";
-      row.meta.textContent = itemTotal > 0
-        ? formatMB(itemTotal) + " MB · " + t("resReady")
-        : t("resReady");
       weightedDone += weight;
     } else if (state.state === "downloading") {
-      row.li.className = "loading-item active";
-      row.meta.textContent = itemTotal > 0
-        ? formatMB(itemLoaded) + " / " + formatMB(itemTotal) + " MB"
-        : formatMB(itemLoaded) + " MB";
       const ratio = itemTotal > 0 ? Math.min(1, itemLoaded / itemTotal) : 0.35;
       weightedDone += weight * ratio * 0.85;
     } else if (state.state === "initializing") {
-      row.li.className = "loading-item active";
-      row.meta.textContent = t("resInitializing");
       weightedDone += weight * 0.92;
     } else if (state.state === "loading") {
+      weightedDone += weight * 0.45;
+    }
+  }
+
+  for (const group of LOADING_GROUPS) {
+    const row = rows.get(group.id);
+    if (!row) continue;
+    row.label.textContent = t(group.key);
+
+    const states = group.items.map((id) => session.resources.get(id));
+    let grpLoaded = 0;
+    let grpTotal = 0;
+    for (const s of states) {
+      const itemTotal = s.total > 0 ? Math.max(s.total, s.loaded) : 0;
+      grpLoaded += itemTotal > 0 ? Math.min(s.loaded, itemTotal) : s.loaded;
+      grpTotal += itemTotal;
+    }
+
+    const allReady = states.every((s) => s.state === "ready");
+    const anyDownloading = states.some((s) => s.state === "downloading");
+    const anyInitializing = states.some((s) => s.state === "initializing");
+    const anyLoading = states.some((s) => s.state === "loading");
+
+    if (allReady) {
+      row.li.className = "loading-item ready";
+      row.meta.textContent = t("resReady");
+    } else if (anyDownloading) {
+      row.li.className = "loading-item active";
+      row.meta.textContent = grpTotal > 0
+        ? formatMB(Math.min(grpLoaded, grpTotal)) + " / " + formatMB(grpTotal) + " MB"
+        : formatMB(grpLoaded) + " MB";
+    } else if (anyInitializing) {
+      row.li.className = "loading-item active";
+      row.meta.textContent = t("resInitializing");
+    } else if (anyLoading) {
       row.li.className = "loading-item active";
       row.meta.textContent = t("resLoading");
-      weightedDone += weight * 0.45;
     } else {
       row.li.className = "loading-item";
       row.meta.textContent = t("resPending");
@@ -528,7 +562,7 @@ function scheduleFrame(session) {
   }
 }
 
-function stop(message = "stopped", isError = false) {
+function stop(message = "", isError = false) {
   const session = current;
   if (!session) return;
   current = null;
@@ -549,7 +583,6 @@ function stop(message = "stopped", isError = false) {
   video.srcObject = null;
 
   document.body.classList.remove("is-live", "is-starting");
-  viewport.classList.remove("is-loading");
   el("viewerBar").hidden = true;
   el("mirror").hidden = true;
   el("stop").hidden = true;
@@ -557,7 +590,6 @@ function stop(message = "stopped", isError = false) {
   el("frame").hidden = true;
   el("loading").hidden = true;
   el("waves").hidden = true;
-  el("viewerFoot").hidden = true;
   el("welcome").hidden = false;
   el("start-btn").disabled = false;
   el("boxes").replaceChildren();
@@ -569,7 +601,7 @@ function stop(message = "stopped", isError = false) {
   setText(el("no-faces-title"), "waitingTitle");
   setText(el("no-faces-text"), "waiting");
   el("no-faces").hidden = false;
-  setStatus(message, isError ? "is-error" : "");
+  setStatus(isError ? message : "", isError ? "is-error" : "");
 }
 
 function fail(session, error) {
@@ -637,7 +669,9 @@ async function start() {
     session.resources = createLoadingState();
     el("welcome").hidden = true;
     el("loading").hidden = false;
-    viewport.classList.add("is-loading");
+    el("guide").hidden = true;
+    setText(el("no-faces-title"), "loadingAsideTitle");
+    setText(el("no-faces-text"), "loadingAsideHint");
     renderLoading(session);
 
     const onProgress = ({ item, state, loaded = 0, total = 0 }) => {
@@ -690,14 +724,12 @@ async function start() {
     el("mirror").hidden = false;
     syncMirrorUI();
     el("loading").hidden = true;
-    viewport.classList.remove("is-loading");
     el("frame").hidden = false;
     el("waves").hidden = false;
-    el("viewerFoot").hidden = false;
     el("guide").hidden = true;
     setText(el("no-faces-title"), "noFaces");
     setText(el("no-faces-text"), "noFacesHint");
-    setStatus("guidance", "is-live");
+    setStatus("guidance");
 
     resetWaves();
     drawRollingBars(el("micWave"), micHist, vadHist, histHead);
@@ -724,7 +756,6 @@ el("mirror").addEventListener("click", () => {
 });
 window.addEventListener("pagehide", () => stop());
 
-paintStandbyWaves();
 syncMirrorUI();
 setupLanguage(() => {
   if (current?.resources && !el("loading").hidden) {

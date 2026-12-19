@@ -1,6 +1,6 @@
 # Active speaker detection in the browser
 
-Open the demo, click **Start detection**, and allow access to your camera and microphone. Each face gets a temporary ID. The green box follows the primary speaker. Other visible faces have red boxes. Scoring starts once Silero confirms speech and there are 360 ms of aligned audio and video. Use **Mirror** to flip the camera preview, or switch tabs and return to the same session. Click **Stop** or leave the page to release the camera and microphone. [Open the live demo](https://huyyxy.github.io/DeepTalk-ASD/)
+Open the demo, click **Start detection**, and allow access to your camera and microphone. Each face gets a temporary ID. The green box follows the primary speaker while other visible faces use neutral frames. Scoring starts once Silero confirms speech and there are 360 ms of aligned audio and video. Use **Mirror** to flip the camera preview, or switch tabs and return to the same session. Click **Stop** or leave the page to release the camera and microphone. [Open the live demo](https://huyyxy.github.io/DeepTalk-ASD/)
 
 The demo opens in English by default. Click **中文** to switch to Chinese. The browser remembers your choice for future visits.
 

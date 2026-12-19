@@ -3,13 +3,13 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <meta name="theme-color" content="#f5f7fb" />
+  <meta name="theme-color" content="#f7f8fa" />
   <title data-i18n="title">DeepTalk ASD · Active Speaker Detection</title>
   <link rel="stylesheet" href="./style.css" />
   <link
     rel="icon"
     type="image/svg+xml"
-    href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='40' y2='40' gradientUnits='userSpaceOnUse'%3E%3Cstop offset='0%25' stop-color='%2310b981'/%3E%3Cstop offset='100%25' stop-color='%23059669'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='40' height='40' rx='11' fill='url(%23g)'/%3E%3Cpath d='M8.5 14v-2.5a3 3 0 0 1 3-3H14M26 8.5h2.5a3 3 0 0 1 3 3V14M8.5 26v2.5a3 3 0 0 0 3 3H14M31.5 26v2.5a3 3 0 0 1-3 3H26' fill='none' stroke='%23fff' stroke-width='2.5' stroke-linecap='round'/%3E%3Crect x='13.5' y='15.5' width='3' height='9' rx='1.5' fill='%23fff' opacity='.88'/%3E%3Crect x='18.5' y='11.5' width='3' height='17' rx='1.5' fill='%23fff'/%3E%3Crect x='23.5' y='14.5' width='3' height='11' rx='1.5' fill='%23fff' opacity='.88'/%3E%3C/svg%3E"
+    href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Crect width='40' height='40' rx='9' fill='%23059669'/%3E%3Crect x='10.5' y='16' width='3.5' height='8' rx='1.75' fill='%23fff' opacity='.72'/%3E%3Crect x='18.25' y='10' width='3.5' height='20' rx='1.75' fill='%23fff'/%3E%3Crect x='26' y='13.5' width='3.5' height='13' rx='1.75' fill='%23fff' opacity='.88'/%3E%3C/svg%3E"
   />
 </head>
 <body>
@@ -17,30 +17,17 @@
     <div class="wrap top">
       <div class="brand">
         <svg viewBox="0 0 40 40" aria-hidden="true">
-          <defs>
-            <linearGradient id="asdMark" x1="0" y1="0" x2="40" y2="40" gradientUnits="userSpaceOnUse">
-              <stop offset="0%" stop-color="#10b981" />
-              <stop offset="100%" stop-color="#059669" />
-            </linearGradient>
-          </defs>
-          <rect width="40" height="40" rx="11" fill="url(#asdMark)" />
-          <path
-            d="M8.5 14v-2.5a3 3 0 0 1 3-3H14M26 8.5h2.5a3 3 0 0 1 3 3V14M8.5 26v2.5a3 3 0 0 0 3 3H14M31.5 26v2.5a3 3 0 0 1-3 3H26"
-            fill="none"
-            stroke="#ffffff"
-            stroke-width="2.5"
-            stroke-linecap="round"
-          />
-          <rect x="13.5" y="15.5" width="3" height="9" rx="1.5" fill="#ffffff" opacity="0.88" />
-          <rect x="18.5" y="11.5" width="3" height="17" rx="1.5" fill="#ffffff" />
-          <rect x="23.5" y="14.5" width="3" height="11" rx="1.5" fill="#ffffff" opacity="0.88" />
+          <rect width="40" height="40" rx="9" fill="#059669" />
+          <rect x="10.5" y="16" width="3.5" height="8" rx="1.75" fill="#ffffff" opacity="0.72" />
+          <rect x="18.25" y="10" width="3.5" height="20" rx="1.75" fill="#ffffff" />
+          <rect x="26" y="13.5" width="3.5" height="13" rx="1.75" fill="#ffffff" opacity="0.88" />
         </svg>
         <span>DeepTalk <b>ASD</b></span>
       </div>
       <div class="top-right">
         <span class="private">
           <i aria-hidden="true">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
               <path d="M12 2 3 6v5q0 7 9 11 9-4 9-11V6z M8 12l3 3 5-6" />
             </svg>
           </i>
@@ -59,7 +46,6 @@
         <p id="lead" data-i18n="lead">Spot who’s speaking on camera in real time — everything stays right on your device.</p>
       </div>
       <div id="engine">
-        <span class="dot" aria-hidden="true"></span>
         <span>LR-ASD</span>
         <small>ONNX</small>
       </div>
@@ -88,11 +74,10 @@
 
         <div id="stage" class="viewport">
           <div id="welcome">
-            <canvas id="art" aria-hidden="true"></canvas>
             <div class="intro">
               <div class="stage-emblem" aria-hidden="true">
                 <i>
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
                     <path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z" />
                     <circle cx="12" cy="13" r="3" />
                   </svg>
@@ -103,7 +88,7 @@
               <div class="actions">
                 <button id="start-btn" type="button" class="primary">
                   <i aria-hidden="true">
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                       <path d="M3 6h12v12H3z M15 10l6-4v12l-6-4" />
                     </svg>
                   </i>
@@ -126,32 +111,20 @@
                 <div class="loading-fill" id="loading-fill"></div>
               </div>
               <ul id="loading-list" class="loading-list">
-                <li class="loading-item" data-res="faceRuntime">
-                  <span class="loading-item-left"><i class="loading-dot" aria-hidden="true"></i><span class="m-name" data-i18n="resFaceRuntime">Face tracking engine</span></span>
+                <li class="loading-item" data-group="face">
+                  <span class="m-name" data-i18n="groupFace">Face tracking model</span>
                   <span class="loading-item-meta" data-i18n="resPending">Waiting</span>
                 </li>
-                <li class="loading-item" data-res="silero_vad">
-                  <span class="loading-item-left"><i class="loading-dot" aria-hidden="true"></i><span class="m-name" data-i18n="resVad">Speech detector</span></span>
+                <li class="loading-item" data-group="vad">
+                  <span class="m-name" data-i18n="groupVad">Speech detector</span>
                   <span class="loading-item-meta" data-i18n="resPending">Waiting</span>
                 </li>
-                <li class="loading-item" data-res="pikachu">
-                  <span class="loading-item-left"><i class="loading-dot" aria-hidden="true"></i><span class="m-name" data-i18n="resPikachu">Face recognition model</span></span>
-                  <span class="loading-item-meta" data-i18n="resPending">Waiting</span>
-                </li>
-                <li class="loading-item" data-res="audio_frontend">
-                  <span class="loading-item-left"><i class="loading-dot" aria-hidden="true"></i><span class="m-name" data-i18n="resAudioFrontend">Audio feature model</span></span>
-                  <span class="loading-item-meta" data-i18n="resPending">Waiting</span>
-                </li>
-                <li class="loading-item" data-res="visual_frontend">
-                  <span class="loading-item-left"><i class="loading-dot" aria-hidden="true"></i><span class="m-name" data-i18n="resVisualFrontend">Lip-motion model</span></span>
-                  <span class="loading-item-meta" data-i18n="resPending">Waiting</span>
-                </li>
-                <li class="loading-item" data-res="av_backend">
-                  <span class="loading-item-left"><i class="loading-dot" aria-hidden="true"></i><span class="m-name" data-i18n="resAvBackend">Speaker match model</span></span>
+                <li class="loading-item" data-group="asd">
+                  <span class="m-name" data-i18n="groupAsd">Speaker detection model</span>
                   <span class="loading-item-meta" data-i18n="resPending">Waiting</span>
                 </li>
               </ul>
-              <p class="loading-hint" data-i18n="loadingCacheHint">Everything stays on your device. Models are cached locally so next time starts faster.</p>
+              <p class="loading-hint" data-i18n="loadingCacheHint">Cached in your browser after first load for faster starts next time.</p>
             </div>
           </div>
 
@@ -168,22 +141,12 @@
               <span class="wave-name" data-i18n="micWave">Mic input · 10s</span>
               <span class="vad-pill" id="vad-state" data-i18n="vadQuiet">Quiet</span>
               <output class="wave-db" id="db">— dBFS</output>
+              <div class="legend">
+                <span><i class="key speaking" aria-hidden="true"></i><span data-i18n="speaking">Speaking</span></span>
+                <span><i class="key quiet" aria-hidden="true"></i><span data-i18n="quiet">Not speaking</span></span>
+              </div>
             </div>
             <canvas id="micWave" aria-hidden="true"></canvas>
-          </div>
-        </div>
-
-        <div class="viewer-foot" id="viewerFoot" hidden>
-          <div class="legend">
-            <span><i class="key speaking" aria-hidden="true"></i><span data-i18n="speaking">Speaking</span></span>
-            <span><i class="key quiet" aria-hidden="true"></i><span data-i18n="quiet">Not speaking</span></span>
-          </div>
-          <div class="privacy-note">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <rect x="3" y="11" width="18" height="11" rx="2" ry="2" />
-              <path d="M7 11V7a5 5 0 0 1 10 0v4" />
-            </svg>
-            <span data-i18n="privacy">Processed locally · Camera &amp; mic release on stop</span>
           </div>
         </div>
       </section>
@@ -191,11 +154,6 @@
       <aside class="inspector">
         <div class="bar">
           <h2>
-            <i aria-hidden="true">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M15 8a4 4 0 1 1-8 0 4 4 0 0 1 8 0 M3 21q0-6 8-6t8 6 M17 5q5 3 0 6 M19 15q3 1 3 5" />
-              </svg>
-            </i>
             <span data-i18n="faces">People on camera</span>
             <output id="count">0</output>
           </h2>
@@ -221,8 +179,8 @@
           <ul id="people" hidden></ul>
         </div>
 
-        <div class="inspector-foot">
-          <p id="status" role="status" data-i18n="permissionHint">Your browser will ask for camera and mic access when you start.</p>
+        <div class="inspector-foot" id="inspectorFoot" hidden>
+          <p id="status" role="status"></p>
         </div>
       </aside>
     </div>
