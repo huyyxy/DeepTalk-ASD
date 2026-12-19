@@ -22,18 +22,12 @@ let histHead = 0;
 let lastBarAt = 0;
 
 const RESOURCES = [
-  { id: "faceRuntime", expected: 0 },
-  { id: "silero_vad", expected: 2327524 },
-  { id: "pikachu", expected: 16783360 },
-  { id: "audio_frontend", expected: 929016 },
-  { id: "visual_frontend", expected: 1603451 },
-  { id: "av_backend", expected: 832913 },
-];
-
-const LOADING_GROUPS = [
-  { id: "face", key: "groupFace", items: ["faceRuntime", "pikachu"] },
-  { id: "vad", key: "groupVad", items: ["silero_vad"] },
-  { id: "asd", key: "groupAsd", items: ["audio_frontend", "visual_frontend", "av_backend"] },
+  { id: "faceRuntime", key: "resFaceRuntime", expected: 0 },
+  { id: "silero_vad", key: "resVad", expected: 2327524 },
+  { id: "pikachu", key: "resPikachu", expected: 16783360 },
+  { id: "audio_frontend", key: "resAudioFrontend", expected: 929016 },
+  { id: "visual_frontend", key: "resVisualFrontend", expected: 1603451 },
+  { id: "av_backend", key: "resAvBackend", expected: 832913 },
 ];
 
 function setStatus(key = "", tone = "") {
@@ -89,12 +83,12 @@ function createLoadingState() {
 function ensureLoadingRows(session) {
   if (session.loadingRows) return session.loadingRows;
   const rows = new Map();
-  for (const group of LOADING_GROUPS) {
-    const li = document.querySelector(`#loading-list [data-group="${group.id}"]`);
+  for (const item of RESOURCES) {
+    const li = document.querySelector(`#loading-list [data-res="${item.id}"]`);
     if (li) {
       const meta = li.querySelector(".loading-item-meta");
       delete meta.dataset.i18n;
-      rows.set(group.id, {
+      rows.set(item.id, {
         li,
         label: li.querySelector(".m-name"),
         meta,
@@ -115,6 +109,10 @@ function renderLoading(session) {
 
   for (const item of RESOURCES) {
     const state = session.resources.get(item.id);
+    const row = rows.get(item.id);
+    if (!row) continue;
+    row.label.textContent = t(item.key);
+
     const itemTotal = state.total > 0 ? Math.max(state.total, state.loaded) : 0;
     const itemLoaded = itemTotal > 0 ? Math.min(state.loaded, itemTotal) : state.loaded;
     downloadedBytes += itemLoaded;
@@ -122,51 +120,28 @@ function renderLoading(session) {
 
     const weight = item.id === "faceRuntime" ? RUNTIME_WEIGHT : (itemTotal || 1024 * 1024);
     weightedTotal += weight;
+
     if (state.state === "ready") {
+      row.li.className = "loading-item ready";
+      row.meta.textContent = itemTotal > 0
+        ? formatMB(itemTotal) + " MB · " + t("resReady")
+        : t("resReady");
       weightedDone += weight;
     } else if (state.state === "downloading") {
+      row.li.className = "loading-item active";
+      row.meta.textContent = itemTotal > 0
+        ? formatMB(itemLoaded) + " / " + formatMB(itemTotal) + " MB"
+        : formatMB(itemLoaded) + " MB";
       const ratio = itemTotal > 0 ? Math.min(1, itemLoaded / itemTotal) : 0.35;
       weightedDone += weight * ratio * 0.85;
     } else if (state.state === "initializing") {
-      weightedDone += weight * 0.92;
-    } else if (state.state === "loading") {
-      weightedDone += weight * 0.45;
-    }
-  }
-
-  for (const group of LOADING_GROUPS) {
-    const row = rows.get(group.id);
-    if (!row) continue;
-    row.label.textContent = t(group.key);
-
-    const states = group.items.map((id) => session.resources.get(id));
-    let grpLoaded = 0;
-    let grpTotal = 0;
-    for (const s of states) {
-      const itemTotal = s.total > 0 ? Math.max(s.total, s.loaded) : 0;
-      grpLoaded += itemTotal > 0 ? Math.min(s.loaded, itemTotal) : s.loaded;
-      grpTotal += itemTotal;
-    }
-
-    const allReady = states.every((s) => s.state === "ready");
-    const anyDownloading = states.some((s) => s.state === "downloading");
-    const anyInitializing = states.some((s) => s.state === "initializing");
-    const anyLoading = states.some((s) => s.state === "loading");
-
-    if (allReady) {
-      row.li.className = "loading-item ready";
-      row.meta.textContent = t("resReady");
-    } else if (anyDownloading) {
-      row.li.className = "loading-item active";
-      row.meta.textContent = grpTotal > 0
-        ? formatMB(Math.min(grpLoaded, grpTotal)) + " / " + formatMB(grpTotal) + " MB"
-        : formatMB(grpLoaded) + " MB";
-    } else if (anyInitializing) {
       row.li.className = "loading-item active";
       row.meta.textContent = t("resInitializing");
-    } else if (anyLoading) {
+      weightedDone += weight * 0.92;
+    } else if (state.state === "loading") {
       row.li.className = "loading-item active";
       row.meta.textContent = t("resLoading");
+      weightedDone += weight * 0.45;
     } else {
       row.li.className = "loading-item";
       row.meta.textContent = t("resPending");
@@ -583,6 +558,7 @@ function stop(message = "", isError = false) {
   video.srcObject = null;
 
   document.body.classList.remove("is-live", "is-starting");
+  viewport.classList.remove("is-loading");
   el("viewerBar").hidden = true;
   el("mirror").hidden = true;
   el("stop").hidden = true;
@@ -669,6 +645,7 @@ async function start() {
     session.resources = createLoadingState();
     el("welcome").hidden = true;
     el("loading").hidden = false;
+    viewport.classList.add("is-loading");
     el("guide").hidden = true;
     setText(el("no-faces-title"), "loadingAsideTitle");
     setText(el("no-faces-text"), "loadingAsideHint");
@@ -724,6 +701,7 @@ async function start() {
     el("mirror").hidden = false;
     syncMirrorUI();
     el("loading").hidden = true;
+    viewport.classList.remove("is-loading");
     el("frame").hidden = false;
     el("waves").hidden = false;
     el("guide").hidden = true;

@@ -111,16 +111,28 @@
                 <div class="loading-fill" id="loading-fill"></div>
               </div>
               <ul id="loading-list" class="loading-list">
-                <li class="loading-item" data-group="face">
-                  <span class="m-name" data-i18n="groupFace">Face tracking model</span>
+                <li class="loading-item" data-res="faceRuntime">
+                  <span class="m-name" data-i18n="resFaceRuntime">Face tracking engine (WASM)</span>
                   <span class="loading-item-meta" data-i18n="resPending">Waiting</span>
                 </li>
-                <li class="loading-item" data-group="vad">
-                  <span class="m-name" data-i18n="groupVad">Speech detector</span>
+                <li class="loading-item" data-res="silero_vad">
+                  <span class="m-name" data-i18n="resVad">Speech detector (Silero)</span>
                   <span class="loading-item-meta" data-i18n="resPending">Waiting</span>
                 </li>
-                <li class="loading-item" data-group="asd">
-                  <span class="m-name" data-i18n="groupAsd">Speaker detection model</span>
+                <li class="loading-item" data-res="pikachu">
+                  <span class="m-name" data-i18n="resPikachu">Face model (Pikachu)</span>
+                  <span class="loading-item-meta" data-i18n="resPending">Waiting</span>
+                </li>
+                <li class="loading-item" data-res="audio_frontend">
+                  <span class="m-name" data-i18n="resAudioFrontend">Audio feature model (ONNX)</span>
+                  <span class="loading-item-meta" data-i18n="resPending">Waiting</span>
+                </li>
+                <li class="loading-item" data-res="visual_frontend">
+                  <span class="m-name" data-i18n="resVisualFrontend">Lip-motion model (ONNX)</span>
+                  <span class="loading-item-meta" data-i18n="resPending">Waiting</span>
+                </li>
+                <li class="loading-item" data-res="av_backend">
+                  <span class="m-name" data-i18n="resAvBackend">Speaker match model (ONNX)</span>
                   <span class="loading-item-meta" data-i18n="resPending">Waiting</span>
                 </li>
               </ul>
