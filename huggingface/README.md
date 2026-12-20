@@ -37,7 +37,7 @@ python3 demo/video_asd_demo.py --input meeting.mp4 --display
 
 ## 如何选择权重
 
-Python SDK 0.3.3 默认使用 [v0.3.0 快照](https://huggingface.co/huyyxy/DeepTalk-ASD/tree/d503621d075b63d9fa8cc5d4a3ba59ce51bd7905/v0.3.0) 中的六个文件。手动部署时请按所用 SDK 的清单选择同一版本的文件。
+Python SDK 0.3.4 默认使用 [v0.3.0 快照](https://huggingface.co/huyyxy/DeepTalk-ASD/tree/d503621d075b63d9fa8cc5d4a3ba59ce51bd7905/v0.3.0) 中的六个文件。手动部署时请按所用 SDK 的清单选择同一版本的文件。
 
 | 文件 | 作用 |
 | --- | --- |
@@ -68,7 +68,7 @@ Python SDK 0.3.3 默认使用 [v0.3.0 快照](https://huggingface.co/huyyxy/Deep
   title        = {{DeepTalk-ASD}},
   year         = {2026},
   howpublished = {GitHub},
-  note         = {Computer software, version 0.3.3},
+  note         = {Computer software, version 0.3.4},
   url          = {https://github.com/huyyxy/DeepTalk-ASD}
 }
 

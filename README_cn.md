@@ -1,5 +1,7 @@
 # DeepTalk-ASD
 
+[v0.3.4 发布说明与 SDK 迁移指南](docs/releases/v0.3.4.md)
+
 [![央视两位主播播报新闻，绿框随接话切换。](assets/cctv-speaker-handoff.gif)](assets/cctv-speaker-handoff.mp4)
 
 央视新闻测试片段 · 绿框标出当前说话人。 [播放有声视频](assets/cctv-speaker-handoff.mp4)
@@ -60,7 +62,7 @@ deeptalk-asd download-models
 
 ### 3. 运行 Demos
 
-在仓库根目录安装当前源码，确保示例使用本地版本的评分和声纹接口。再下载六个默认模型到 `weights/`。0.3.3 使用固定的 [Hugging Face 模型快照](https://huggingface.co/huyyxy/DeepTalk-ASD/tree/d503621d075b63d9fa8cc5d4a3ba59ce51bd7905/v0.3.0)。脚本只需要 Python 3.9 或以上版本，已有文件通过 SHA-256 校验后会跳过。
+在仓库根目录安装当前源码，确保示例使用本地版本的评分和声纹接口。再下载六个默认模型到 `weights/`。0.3.4 使用固定的 [Hugging Face 模型快照](https://huggingface.co/huyyxy/DeepTalk-ASD/tree/d503621d075b63d9fa8cc5d4a3ba59ce51bd7905/v0.3.0)。脚本只需要 Python 3.9 或以上版本，已有文件通过 SHA-256 校验后会跳过。
 
 ```bash
 python3 -m pip install -e .
@@ -207,7 +209,7 @@ asd = ASDDetectorFactory(**config).create()
   title        = {{DeepTalk-ASD}},
   year         = {2026},
   howpublished = {GitHub},
-  note         = {Computer software, version 0.3.3},
+  note         = {Computer software, version 0.3.4},
   url          = {https://github.com/huyyxy/DeepTalk-ASD}
 }
 

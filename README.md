@@ -1,5 +1,7 @@
 # DeepTalk-ASD
 
+[v0.3.4 release notes and SDK migration guide (Chinese)](docs/releases/v0.3.4.md)
+
 [![Two CCTV news anchors take turns speaking. The green box follows the active speaker.](assets/cctv-speaker-handoff.gif)](assets/cctv-speaker-handoff.mp4)
 
 CCTV news demo · Green marks the active speaker. [Watch with sound](assets/cctv-speaker-handoff.mp4)
@@ -58,7 +60,7 @@ deeptalk-asd download-models
 
 ### 3. Running Demos
 
-Install the checkout so the demos use the local scoring and voice profile APIs. Download the six default models into `weights/` from the repository root. Version 0.3.3 uses a pinned [Hugging Face snapshot](https://huggingface.co/huyyxy/DeepTalk-ASD/tree/d503621d075b63d9fa8cc5d4a3ba59ce51bd7905/v0.3.0). The script requires only Python 3.9+ and skips files that match their SHA-256 checksums.
+Install the checkout so the demos use the local scoring and voice profile APIs. Download the six default models into `weights/` from the repository root. Version 0.3.4 uses a pinned [Hugging Face snapshot](https://huggingface.co/huyyxy/DeepTalk-ASD/tree/d503621d075b63d9fa8cc5d4a3ba59ce51bd7905/v0.3.0). The script requires only Python 3.9+ and skips files that match their SHA-256 checksums.
 
 ```bash
 python3 -m pip install -e .
@@ -205,7 +207,7 @@ If you use DeepTalk-ASD in your research, please cite DeepTalk-ASD, the [LR-ASD 
   title        = {{DeepTalk-ASD}},
   year         = {2026},
   howpublished = {GitHub},
-  note         = {Computer software, version 0.3.3},
+  note         = {Computer software, version 0.3.4},
   url          = {https://github.com/huyyxy/DeepTalk-ASD}
 }
 
