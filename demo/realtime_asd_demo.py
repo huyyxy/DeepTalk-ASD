@@ -32,19 +32,14 @@ import numpy as np
 
 PROJECT_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 
-from deeptalk_asd.speaker_recheck import SpeakerRecheck, TURN_END_SILENCE_MS
-from deeptalk_asd import ASDDetectorFactory, VideoFrame, VideoBufferType, AudioFrame, TurnState
+from deeptalk_asd.speaker_recheck import SpeakerRecheck, TURN_END_SILENCE_MS, EVIDENCE_TIMEOUT
+from deeptalk_asd import ASDDetectorFactory, VideoFrame, VideoBufferType, AudioFrame
 
 
 # ──────────────────────────────────────────────
 # 常量
 # ──────────────────────────────────────────────
 AUDIO_CHUNK_MS = 30          # 每次采集的音频时长（毫秒）
-SPEAKING_PERSIST_SEC = 0.5   # 说话者绿框持续时间（秒）
-# 与 Silero VAD 一致：utterance 开头为前置静音、结尾为触发结束的静音，评估时裁掉以只用核心人声段
-EVAL_PREFIX_TRIM_SEC = 0.3   # 对应 VAD prefix_padding_ms=300
-EVAL_SUFFIX_TRIM_SEC = TURN_END_SILENCE_MS / 1000
-EVAL_MIN_CORE_SEC = 0.4     # 裁剪后核心段最短时长，过短则不做裁剪
 FONT = cv2.FONT_HERSHEY_SIMPLEX
 FONT_SCALE = 0.5
 FONT_THICKNESS = 1
@@ -117,78 +112,21 @@ def parse_args():
 
 
 class SpeakingStateTracker:
-    """
-    线程安全的说话状态管理器。
+    """音频线程发布已确认的说话人，采集或推理停滞时自动失效。"""
 
-    记录每个 track_id 最后一次被判定为说话者的时间戳，
-    并提供查询接口判断该 track_id 是否仍处于"说话"状态（0.5 秒内）。
-    """
-
-    def __init__(self, persist_sec: float = SPEAKING_PERSIST_SEC):
-        self._speaking_faces: dict[int, float] = {}  # track_id -> timestamp
-        self._persistent_faces: set[int] = set()     # 持久说话人 (不超时)
+    def __init__(self):
         self._lock = threading.Lock()
-        self._persist_sec = persist_sec
+        self._primary = None
+        self._expires = 0.0
 
-    def update_speakers(self, speaker_scores: dict):
-        """
-        更新说话者状态。
-
-        参数:
-            speaker_scores: evaluate() 返回的 {track_id: score, ...}
-        """
-        if not speaker_scores:
-            return
-        now = time.perf_counter()
+    def publish(self, primary, last_check):
         with self._lock:
-            for track_id, score in speaker_scores.items():
-                if score > 0:
-                    self._speaking_faces[track_id] = now
+            self._primary = primary
+            self._expires = last_check + EVIDENCE_TIMEOUT if last_check is not None else 0.0
 
-    def set_persistent_speakers(self, speaker_scores: dict):
-        """设置持久说话人（绿框不超时消失，直到手动清除）"""
+    def is_speaking(self, track_id):
         with self._lock:
-            self._speaking_faces.clear()
-            self._persistent_faces.clear()
-            primary = max(speaker_scores, key=speaker_scores.get, default=None)
-            if primary is not None and speaker_scores[primary] > 0:
-                self._persistent_faces.add(primary)
-
-    def clear_persistent_speakers(self):
-        """清除持久说话人状态"""
-        with self._lock:
-            self._persistent_faces.clear()
-
-    def has_persistent_speakers(self) -> bool:
-        """查询当前是否有持久说话人"""
-        with self._lock:
-            return len(self._persistent_faces) > 0
-
-    def is_speaking(self, track_id: int) -> bool:
-        """判断某个 track_id 是否仍在\"说话\"状态"""
-        now = time.perf_counter()
-        with self._lock:
-            # 检查持久说话人
-            if track_id in self._persistent_faces:
-                return True
-            last_time = self._speaking_faces.get(track_id)
-            if last_time is None:
-                return False
-            if now - last_time > self._persist_sec:
-                del self._speaking_faces[track_id]
-                return False
-            return True
-
-    def cleanup(self):
-        """清理过期的说话状态"""
-        now = time.perf_counter()
-        with self._lock:
-            expired = [
-                tid for tid, ts in self._speaking_faces.items()
-                if now - ts > self._persist_sec
-            ]
-            for tid in expired:
-                del self._speaking_faces[tid]
+            return self._primary == track_id and time.perf_counter() < self._expires
 
 
 class AudioCaptureThread(threading.Thread):
@@ -209,7 +147,6 @@ class AudioCaptureThread(threading.Thread):
         self._recheck = SpeakerRecheck()
         self._running = False
         self._chunk_samples = int(sample_rate * AUDIO_CHUNK_MS / 1000)  # 每 chunk 采样数
-        self._confirmed_has_speaker = False  # 本轮 utterance 是否已在 TURN_CONFIRMED 检测到说话人
 
     def run(self):
         """音频采集主循环"""
@@ -278,33 +215,9 @@ class AudioCaptureThread(threading.Thread):
                 utterance = self._asd.append_audio(audio_frame, create_time)
 
                 speaker_scores = self._recheck.update(self._asd, utterance, create_time)
+                self._state_tracker.publish(self._recheck.primary, self._recheck.last_check)
                 if speaker_scores is not None:
-                    self._state_tracker.set_persistent_speakers(speaker_scores)
-                    self._confirmed_has_speaker = self._state_tracker.has_persistent_speakers()
                     print(f"[{create_time:.3f}s] {utterance.turn_state.name}: {speaker_scores}")
-                elif utterance is not None and utterance.turn_state == TurnState.TURN_END:
-                    if self._confirmed_has_speaker:
-                        # TURN_CONFIRMED 时已检测到说话人，结束持久绿框
-                        self._state_tracker.clear_persistent_speakers()
-                        print(f"[ASD] TURN_END: 将代表说话人绿框改为红色")
-                    else:
-                        # TURN_CONFIRMED 时未检测到说话人，再检测一次
-                        full_duration = utterance.duration_seconds()
-                        core_duration = full_duration - EVAL_PREFIX_TRIM_SEC - EVAL_SUFFIX_TRIM_SEC
-                        if core_duration >= EVAL_MIN_CORE_SEC:
-                            eval_end = create_time - EVAL_SUFFIX_TRIM_SEC
-                            eval_start = eval_end - core_duration
-                        else:
-                            eval_end = create_time
-                            eval_start = eval_end - full_duration
-                        start_val = time.perf_counter()
-                        speaker_scores = self._asd.evaluate(eval_start, eval_end)
-                        end_val = time.perf_counter()
-                        if speaker_scores:
-                            self._state_tracker.update_speakers(speaker_scores)
-                            print(f"[ASD] TURN_END 补充检测: {speaker_scores}, 耗时: {end_val - start_val:.3f}s")
-                    self._confirmed_has_speaker = False
-
 
         except Exception as e:
             print(f"[错误] 音频线程异常: {e}")
@@ -503,9 +416,6 @@ def main():
 
             # 调用 ASD 处理视频帧
             face_profiles = asd.append_video(video_frame, create_time)
-
-            # 清理过期的说话状态
-            state_tracker.cleanup()
 
             # 绘制人脸框和信息
             if face_profiles:

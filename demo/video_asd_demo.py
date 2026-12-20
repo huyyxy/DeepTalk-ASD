@@ -24,8 +24,8 @@ import numpy as np
 
 PROJECT_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 
-from deeptalk_asd.speaker_recheck import SpeakerRecheck, TURN_END_SILENCE_MS
-from deeptalk_asd import ASDDetectorFactory, VideoFrame, VideoBufferType, AudioFrame, TurnState
+from deeptalk_asd.speaker_recheck import SpeakerRecheck, TURN_END_SILENCE_MS, EVIDENCE_TIMEOUT
+from deeptalk_asd import ASDDetectorFactory, VideoFrame, VideoBufferType, AudioFrame
 
 
 # ──────────────────────────────────────────────
@@ -34,18 +34,13 @@ from deeptalk_asd import ASDDetectorFactory, VideoFrame, VideoBufferType, AudioF
 AUDIO_SAMPLE_RATE = 16000
 AUDIO_CHUNK_MS = 30
 AUDIO_CHUNK_SAMPLES = int(AUDIO_SAMPLE_RATE * AUDIO_CHUNK_MS / 1000)
-SPEAKING_PERSIST_SEC = 0.5   # 说话者绿框持续时间（秒）
-# 轮次结束的静音容忍时间与最终评估裁剪量独立。
-EVAL_PREFIX_TRIM_SEC = 0.05
-EVAL_SUFFIX_TRIM_SEC = 0.05
-EVAL_MIN_CORE_SEC = 0.6
+VAD_PREFIX_MS = 50
 
 FONT = cv2.FONT_HERSHEY_SIMPLEX
 FONT_SCALE = 0.6
 FONT_THICKNESS = 2
 BOX_THICKNESS = 2
 COLOR_SPEAKING = (0, 255, 0)         # 绿色 - 主说话人
-COLOR_SPEAKING_SECONDARY = (255, 165, 0)  # 蓝色 - 次说话人 (BGR)
 COLOR_NOT_SPEAKING = (0, 0, 255)     # 红色
 COLOR_TEXT_BG = (0, 0, 0)
 COLOR_TEXT_FG = (255, 255, 255)
@@ -93,87 +88,17 @@ def extract_audio_from_video(video_path: str, sample_rate: int = 16000) -> np.nd
     return audio_data
 
 
-class SpeakingStateTracker:
-    """说话状态追踪器，支持持久说话人和超时说话人，区分主/次说话人"""
-
-    def __init__(self, persist_sec: float = SPEAKING_PERSIST_SEC):
-        self._speaking_faces: dict[int, float] = {}  # track_id -> timestamp (超时机制)
-        self._persistent_faces: set[int] = set()     # 持久说话人 (不超时)
-        self._primary_speaker: int = -1               # 分数最高的说话人 track_id
-        self._persist_sec = persist_sec
-
-    def _update_primary(self, speaker_scores: dict):
-        """从 speaker_scores 中找出分数最高的说话人"""
-        best_tid, best_score = -1, 0
-        for tid, score in speaker_scores.items():
-            if score > best_score:
-                best_tid, best_score = tid, score
-        self._primary_speaker = best_tid
-
-    def update_speakers(self, speaker_scores: dict, media_time: float):
-        """更新说话者状态（0.5 秒超时）"""
-        if not speaker_scores:
-            return
-        for track_id, score in speaker_scores.items():
-            if score > 0:
-                self._speaking_faces[track_id] = media_time
-        self._update_primary(speaker_scores)
-
-    def set_persistent_speakers(self, speaker_scores: dict):
-        """设置持久说话人（绿框不超时消失，直到手动清除）"""
-        self._persistent_faces = {
-            tid for tid, score in speaker_scores.items() if score > 0
-        }
-        self._update_primary(speaker_scores)
-
-    def clear_persistent_speakers(self):
-        """清除持久说话人状态"""
-        self._persistent_faces.clear()
-        self._primary_speaker = -1
-
-    def has_persistent_speakers(self) -> bool:
-        """查询当前是否有持久说话人"""
-        return len(self._persistent_faces) > 0
-
-    def get_speaking_level(self, track_id: int, media_time: float) -> str:
-        """
-        获取说话级别：
-            'primary'   - 分数最高的说话人（绿色）
-            'secondary' - 其他说话人（蓝色）
-            None        - 未说话（红色）
-        """
-        # 检查持久说话人
-        if track_id in self._persistent_faces:
-            return 'primary' if track_id == self._primary_speaker else 'secondary'
-        # 检查超时说话人
-        last_time = self._speaking_faces.get(track_id)
-        if last_time is not None:
-            if media_time - last_time <= self._persist_sec:
-                return 'primary' if track_id == self._primary_speaker else 'secondary'
-            else:
-                del self._speaking_faces[track_id]
-        return None
-
-
-def draw_face_overlay(frame: np.ndarray, face_profile, speaking_level: str):
-    """
-    在视频帧上绘制人脸框和信息标注。
-    speaking_level: 'primary' (绿), 'secondary' (蓝), None (红)
-    """
+def draw_face_overlay(frame: np.ndarray, face_profile, speaking: bool):
+    """绿框只显示决策层确认的当前说话人。"""
     rect = face_profile.face_rectangle
     x, y = int(rect.x), int(rect.y)
     w, h = int(rect.width), int(rect.height)
 
-    if speaking_level == 'primary':
-        color = COLOR_SPEAKING
-    elif speaking_level == 'secondary':
-        color = COLOR_SPEAKING_SECONDARY
-    else:
-        color = COLOR_NOT_SPEAKING
+    color = COLOR_SPEAKING if speaking else COLOR_NOT_SPEAKING
     cv2.rectangle(frame, (x, y), (x + w, y + h), color, BOX_THICKNESS)
 
     parts = [f"ID:{face_profile.id}"]
-    if speaking_level == 'primary':
+    if speaking:
         parts.append("SPEAKING")
 
     info_text = " | ".join(parts)
@@ -195,7 +120,7 @@ def create_asd(args):
     turn_detector_config = {
         "type": args.turn_detector,
         "model_dir": model_dir,
-        "prefix_padding_ms": int(EVAL_PREFIX_TRIM_SEC * 1000),
+        "prefix_padding_ms": VAD_PREFIX_MS,
         "abs_amplitude_threshold": args.abs_amplitude_threshold,
         "silence_duration_ms": TURN_END_SILENCE_MS,
     }
@@ -271,10 +196,8 @@ def main():
         sys.exit(1)
 
     # 5. 初始化状态追踪
-    state_tracker = SpeakingStateTracker()
     recheck = SpeakerRecheck()
     audio_cursor = 0
-    confirmed_has_speaker = False  # 本轮 utterance 是否已在 TURN_CONFIRMED 检测到说话人
 
     if args.display:
         window_name = "DeepTalk-ASD 视频分析"
@@ -322,42 +245,12 @@ def main():
 
                 speaker_scores = recheck.update(asd, utterance, chunk_time)
                 if speaker_scores is not None:
-                    state_tracker.set_persistent_speakers(speaker_scores)
-                    confirmed_has_speaker = state_tracker.has_persistent_speakers()
                     print(f"[{chunk_time:.3f}s] {utterance.turn_state.name}: {speaker_scores}")
-                elif utterance is not None and utterance.turn_state == TurnState.TURN_END:
-                    if confirmed_has_speaker:
-                        state_tracker.clear_persistent_speakers()
-                        print(f"  [{video_time:.2f}s] TURN_END: 清除持久说话人")
-                        
-                    # 无论此前是否确认过说话人，都在句子结束时对整个 core_duration 进行一次 evaluate。
-                    # 这样可以累积足够时长（>0.5s）的音频以提取并更新声纹档案
-                    full_duration = utterance.duration_seconds()
-                    core_duration = full_duration - EVAL_PREFIX_TRIM_SEC - EVAL_SUFFIX_TRIM_SEC
-                    if core_duration >= EVAL_MIN_CORE_SEC:
-                        eval_end = chunk_time - EVAL_SUFFIX_TRIM_SEC
-                        eval_start = eval_end - core_duration
-                    else:
-                        eval_end = chunk_time
-                        eval_start = eval_end - full_duration
-                        
-                    speaker_scores = asd.evaluate(eval_start, eval_end)
-                    if speaker_scores:
-                        if not confirmed_has_speaker:
-                            state_tracker.update_speakers(speaker_scores, chunk_time)
-                            print(f"  [{video_time:.2f}s] TURN_END 补充检测: {speaker_scores}")
-                        else:
-                            print(f"  [{video_time:.2f}s] TURN_END 声纹验证和更新: {speaker_scores}")
-                            
-                    confirmed_has_speaker = False
-
                 audio_cursor = chunk_end
 
-            # ── 绘制标注：主说话人绿框，次说话人蓝框，不说话红框 ──
-            if face_profiles:
-                for profile in face_profiles:
-                    speaking_level = state_tracker.get_speaking_level(profile.id, video_time)
-                    draw_face_overlay(frame, profile, speaking_level)
+            fresh = recheck.last_check is not None and video_time - recheck.last_check < EVIDENCE_TIMEOUT
+            for profile in face_profiles or []:
+                draw_face_overlay(frame, profile, fresh and profile.id == recheck.primary)
 
             writer.write(frame)
 

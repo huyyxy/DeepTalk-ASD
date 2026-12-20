@@ -62,6 +62,13 @@ class SpeakerDetectorInterface:
         """
         pass
 
+    def evaluate_with_identity(self, start_time=None, end_time=None):
+        """返回画内候选得分与声音身份。未提供声纹识别的实现返回 None 作为身份。"""
+        return self.evaluate(start_time, end_time), None
+
+    def update_voice_profile(self, track_id, start_time, end_time):
+        """支持声纹的实现可复核已确认的单人区间后更新档案。"""
+
     def reset(self):
         """重置系统状态"""
         pass

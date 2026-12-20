@@ -13,10 +13,9 @@ DeepTalk-ASD is an efficient Active Speaker Detection (ASD) system. By fusing au
 ## Key Features
 
 - **Multimodal Fusion**: Deeply integrates face detection, voice activity detection (VAD), audio-visual ASD models, and **Speaker Embeddings**.
-- **Speaker Verification Enhancement (New)**: 
-    - **Ranking multiple candidates**: When several faces have positive ASD scores, voiceprint similarity can change which speaker ranks first. With the default settings, a similarity in `[0.25, 0.30)` scales the ASD score by `0.3`. For example, `+0.80` becomes `+0.24` and ranks below a candidate at `+0.60`, while still meeting the demos’ speaking threshold of `score > 0`.
-    - **Fast matching and exclusion**: By default, if exactly one enrolled candidate has a similarity above `0.65`, the SDK selects that speaker and assigns negative scores to the other visible candidates. Without a unique match, enrolled candidates with a similarity below `0.25` receive a negative score and skip audiovisual inference.
-    - **Automatic Profile Update**: Automatically updates speaker embedding profiles for detected speakers using EMA (Exponential Moving Average).
+- **Voice identity and visible speech**. LR-ASD scores every visible face. A unique voice match to someone else or a similarity below 0.30 to the face's own profile reduces positive scores. Under a voice conflict, a raw audiovisual score of at least 0.75 can still qualify on a second check. With no current speaker, a single conflicting result cannot immediately select a face.
+    - `asd.evaluate(start, end)` returns only visible scores and leaves profiles unchanged. Use `scores, voice_id = asd.evaluate_with_identity(start, end)` for the uniquely matched face ID, or `None` without a unique match. Voiceprints are keyed by `FaceProfile.id`. By default, a voiceprint expires after more than five seconds out of view, even if face recognition later recovers the same ID.
+    - Both Python demos call `asd.update_voice_profile(track_id, start, end)` on a recent stable single-speaker interval at turn end. SDK callers must explicitly request this check too. By default, enrollment requires no voice conflict, only one positive raw audiovisual score, raw and fused scores above 0.85 for the target, and at least 80% frame coverage.
 - **Modular Design**: 
     - **FaceDetector**: Provides face detection and tracking (currently supports InspireFace).
     - **TurnDetector**: Audio VAD and turn management (integrates Silero VAD).
@@ -86,7 +85,17 @@ Use `--model FILENAME` for an optional voice model or `--all` for all models and
     python3 demo/video_asd_demo.py --input demo/demo.mp4 --display
     ```
 
-During confirmed speech, both Python demos use LR-ASD every 120 ms to check the last 360 ms of audio and video. A new face takes the green box when its score exceeds 0.2 and leads the current speaker by at least 0.75, or by at least 0.5 on two consecutive checks. Silero ends the turn after 250 ms of detected silence, keeping the box on the speaker through shorter pauses.
+After speech confirmation the Python and browser demos recheck the last 360 ms every 120 ms. By default, Python extracts voiceprints only with explicit start and end times and more than 500 ms of continuous audio. Routine checks therefore use audiovisual evidence alone. Initial scoring and end-of-turn enrollment may use longer intervals.
+
+| Green box | Selection rule |
+| --- | --- |
+| First check of a confirmed turn | Select the highest positive score immediately. In Python, a voice conflict requires confirmation instead. |
+| Later checks without a primary | The same face must rank first with at least 0.75 once or at least 0.50 twice in a row. This also applies after an empty first check or a timeout. |
+| Python handoff | The top challenger must score above 0.20 and lead by at least 0.50 once or by at least 0.30 on two consecutive checks. |
+| Browser handoff | The top challenger must score above 0.20 and lead by at least 0.75 once or by at least 0.50 on two consecutive checks. |
+| Retention and exit | Any positive score retains the primary. Three consecutive nonpositive, missing or invalid scores clear the box unless a replacement qualifies. |
+
+Short pauses retain the primary and break consecutive counts. After 250 ms of silence the turn ends without a final display override. A scoring stall of 850 ms also clears the box. Speech without a green box can indicate offscreen speech or insufficient evidence.
 
 ## Model Management
 
@@ -131,6 +140,8 @@ export DEEPTALK_ASD_CACHE_DIR=/path/to/models
 | :--- | :--- | :--- |
 | `DEEPTALK_ASD_OFFLINE` | _(unset)_ | Set to `1` to enable offline mode |
 | `DEEPTALK_ASD_CACHE_DIR` | `~/.cache/deeptalk_asd/` | Custom model cache directory |
+
+Voice conflicts no longer skip audiovisual inference. The old `LRASD_VOICEPRINT_SKIP_ASD_THRESHOLD` and `LRASD_NON_MATCHED_TRACK_SCORE` settings have no effect.
 
 InspireFace first uses an explicitly supplied resource file, then checks `INSPIREFACE_RESOURCE_PATH`. A source checkout also checks `weights/Pikachu` in the repository. If the resource is still missing, the model manager checks the cache and downloads it when online.
 

@@ -14,31 +14,28 @@ from .voiceprint import SpeakerEmbeddingExtractor, cosine_similarity
 
 from ..audio_timing import packet_start
 from ..deeptalk_logger import DeepTalkLogger
+from ..speaker_recheck import ENTRY_SCORE, STRONG_SCORE
 
 # 阈值与配置（可从环境变量覆盖）
-# 声纹快速匹配：当前音频与某 track 声纹相似度超过此阈值即视为匹配，用于唯一说话人直接判定
+# 唯一声纹匹配用于识别声音身份，画内发言仍需视听证据
 VOICEPRINT_FAST_MATCH_THRESHOLD = float(os.getenv("LRASD_VOICEPRINT_FAST_MATCH_THRESHOLD", "0.65"))
 # 声纹分数融合：相似度高于此值认为“声音极度吻合”，会拉高最终分数
 VOICEPRINT_SIMILARITY_HIGH = float(os.getenv("LRASD_VOICEPRINT_SIMILARITY_HIGH", "0.65"))
-# 未被排除的候选人低于此相似度时，按 VOICEPRINT_REJECT_SCALE 缩放 ASD 得分
+# 相似度过低时，将声纹作为与当前口型冲突的证据
 VOICEPRINT_SIMILARITY_LOW = float(os.getenv("LRASD_VOICEPRINT_SIMILARITY_LOW", "0.3"))
 # 声纹档案更新时的 EMA 平滑系数（0~1），越大越保留历史声纹
 VOICEPRINT_EMA_ALPHA = float(os.getenv("LRASD_VOICEPRINT_EMA_ALPHA", "0.8"))
 # 提取声纹所需的最短音频时长（秒），短于此长度不提取声纹
 VOICEPRINT_MIN_AUDIO_SEC = float(os.getenv("LRASD_VOICEPRINT_MIN_AUDIO_SEC", "0.5"))
-# 最终分数超过此阈值且有声纹时，会创建或更新该 track 的声纹档案
+# 建档时原始视听分和融合分均需超过此阈值
 ASD_CONFIRM_SPEAKING_THRESHOLD = float(os.getenv("LRASD_ASD_CONFIRM_SPEAKING_THRESHOLD", "0.85"))
 # 声纹极度吻合时，最终分数 = max(asd_score, similarity * 此权重)
 VOICEPRINT_BOOST_WEIGHT = float(os.getenv("LRASD_VOICEPRINT_BOOST_WEIGHT", "0.9"))
-# 默认系数缩小分数的绝对值；正分候选人的排名可能下降，仍满足 score > 0
+# 声纹冲突时，弱正分的缩放系数
 VOICEPRINT_REJECT_SCALE = float(os.getenv("LRASD_VOICEPRINT_REJECT_SCALE", "0.3"))
 # 声纹模棱两可时的混合权重：final_score = asd_score * BLEND_ASD + similarity * BLEND_SIM
 VOICEPRINT_BLEND_ASD = float(os.getenv("LRASD_VOICEPRINT_BLEND_ASD", "0.7"))
 VOICEPRINT_BLEND_SIM = float(os.getenv("LRASD_VOICEPRINT_BLEND_SIM", "0.3"))
-# 声纹快速匹配中，未匹配到的 track 赋予的分数（通常为负表示未说话）
-NON_MATCHED_TRACK_SCORE = float(os.getenv("LRASD_NON_MATCHED_TRACK_SCORE", "-1.0"))
-# 声纹跳过 ASD 阈值：相似度低于此值的 track 直接跳过 ASD 计算以降低开销
-VOICEPRINT_SKIP_ASD_THRESHOLD = float(os.getenv("LRASD_VOICEPRINT_SKIP_ASD_THRESHOLD", "0.25"))
 # MFCC 提取的窗口长度（秒）
 AUDIO_WINDOW = float(os.getenv("LRASD_AUDIO_WINDOW", "0.025"))
 # MFCC 提取的帧移/步长（秒）
@@ -47,6 +44,14 @@ AUDIO_STRIDE = float(os.getenv("LRASD_AUDIO_STRIDE", "0.01"))
 MAX_TRACK_AGE = float(os.getenv("LRASD_MAX_TRACK_AGE", "5.0"))
 
 logger = DeepTalkLogger(__name__)
+
+
+class _VisibleScores(dict):
+    """Keep conflict evidence with its evaluation, including across concurrent calls."""
+
+    def __init__(self, scores, conflicts):
+        super().__init__(scores)
+        self.voice_conflicts = frozenset(conflicts.intersection(scores))
 
 
 class LRASDOnnxSpeakerDetector(SpeakerDetectorInterface):
@@ -432,42 +437,6 @@ class LRASDOnnxSpeakerDetector(SpeakerDetectorInterface):
             logger.warning(f"声纹提取失败: {e}")
             return None
 
-    def _try_fast_voiceprint_match(self, current_voice_emb, profiles, tracks):
-        """声纹快速匹配：若仅有唯一 track 匹配，直接返回得分字典。
-        同时标记与当前声纹差距特别大的 track，后续跳过其 ASD 计算。
-
-        Returns:
-            (fast_scores, skip_track_ids, matched_track_id):
-                fast_scores: dict 或 None — 唯一匹配时返回 {track_id: score}，否则 None
-                skip_track_ids: set — 声纹相似度极低、应跳过 ASD 计算的 track 集合
-        """
-        if current_voice_emb is None or not profiles:
-            return None, set(), None
-
-        matched_tracks = []
-        skip_track_ids = set()
-        for tid, profile_emb in profiles.items():
-            sim = cosine_similarity(current_voice_emb, profile_emb)
-            logger.info(f"[VOICEPRINT-FAST] track={tid}, similarity={sim:.3f}")
-            if sim > VOICEPRINT_FAST_MATCH_THRESHOLD:
-                matched_tracks.append((tid, sim))
-            elif sim < VOICEPRINT_SKIP_ASD_THRESHOLD:
-                skip_track_ids.add(tid)
-                logger.info(f"[VOICEPRINT-FAST] track={tid} 声纹差距过大(sim={sim:.3f}), 跳过ASD计算")
-
-        if len(matched_tracks) != 1:
-            return None, skip_track_ids, None
-
-        matched_tid, matched_sim = matched_tracks[0]
-        logger.info(f"[VOICEPRINT-FAST] 唯一匹配 track={matched_tid}, "
-                    f"similarity={matched_sim:.3f}, 直接判定为说话人")
-
-        fast_scores = {
-            track_id: (float(matched_sim) if track_id == matched_tid else NON_MATCHED_TRACK_SCORE)
-            for track_id, (_, frames) in tracks.items() if frames or track_id == matched_tid
-        }
-        return fast_scores, skip_track_ids, matched_tid
-
     def _score_track(self, features, frames, start, audio_cache):
         """按人脸帧的时间戳取对应的 MFCC，分别计算 1 秒和 2 秒窗口。"""
         offsets = np.rint([(ts - start) / self.audio_stride for _, ts in frames]).astype(int)
@@ -489,27 +458,22 @@ class LRASDOnnxSpeakerDetector(SpeakerDetectorInterface):
             by_duration.append(scores)
         return float(np.round(np.mean(by_duration, axis=0), 1).mean(dtype=np.float64)), len(selected)
 
-    def _fuse_voiceprint_score(self, asd_score, track_id, current_voice_emb, profile_emb):
-        """将 ASD 分数与声纹相似度融合。
-
-        Returns:
-            float: 融合后的最终分数
-        """
-        if current_voice_emb is None:
+    def _fuse_voiceprint_score(self, asd_score, similarity, *, conflict):
+        if asd_score <= 0 or not math.isfinite(asd_score):
             return asd_score
-
-        if profile_emb is None:
+        if conflict:
+            if asd_score < STRONG_SCORE:
+                # Even a custom penalty must keep these scores below entry.
+                scale = max(0.0, min(VOICEPRINT_REJECT_SCALE, ENTRY_SCORE / STRONG_SCORE))
+                return asd_score * scale
+            # Map strong AV monotonically into [ENTRY_SCORE, STRONG_SCORE).
+            # A single conflicting window cannot immediately select a listener.
+            return STRONG_SCORE - (STRONG_SCORE - ENTRY_SCORE) * STRONG_SCORE / asd_score
+        if similarity is None or asd_score < ENTRY_SCORE:
             return asd_score
-
-        similarity = cosine_similarity(current_voice_emb, profile_emb)
-        logger.critical(f"[VOICEPRINT] track={track_id}, similarity={similarity:.3f}, asd_score={asd_score:.3f}")
-
         if similarity > VOICEPRINT_SIMILARITY_HIGH:
             return max(asd_score, similarity * VOICEPRINT_BOOST_WEIGHT)
-        elif similarity < VOICEPRINT_SIMILARITY_LOW:
-            return asd_score * VOICEPRINT_REJECT_SCALE
-        else:
-            return asd_score * VOICEPRINT_BLEND_ASD + similarity * VOICEPRINT_BLEND_SIM
+        return asd_score * VOICEPRINT_BLEND_ASD + similarity * VOICEPRINT_BLEND_SIM
 
     def _update_voice_profile_ema(self, track_id, voice_emb):
         """EMA 平滑更新指定 track 的声纹档案。"""
@@ -521,81 +485,107 @@ class LRASDOnnxSpeakerDetector(SpeakerDetectorInterface):
             updated /= np.linalg.norm(updated)
             self.voice_profiles[track_id] = updated
 
-    def evaluate(self, start_time: float = None, end_time: float = None):
-        """
-        评估当前活动说话者（多时长滑窗推理）。
+    def evaluate(self, start_time=None, end_time=None):
+        """Return AV scores for visible tracks only, without changing enrollment."""
+        return self.evaluate_with_identity(start_time, end_time)[0]
 
-        Args:
-            start_time: 评估起始时间（time.perf_counter 时间戳），可选
-            end_time: 评估结束时间（time.perf_counter 时间戳），可选
-            若均提供，则只对该时间范围内的音视频做推理；
-            超出缓冲区时只使用仍保留的重叠区间，无重叠时返回空字典。
-            跨音频缺口时分段推理并按有效帧数加权；若不传，则使用整个保留区间。
-
-        Returns:
-            dict: track_id -> average score (正数=说话, 负数=未说话)
-        """
+    def evaluate_with_identity(self, start_time=None, end_time=None):
+        """Return (visible scores, unique voice ID), including offscreen voice matches."""
         with self._evaluation_lock:
             return self._evaluate(start_time, end_time)
 
-    def _evaluate(self, start_time, end_time):
+    def update_voice_profile(self, track_id, start_time, end_time):
+        """Recheck a stable interval and enroll only its confirmed speaker."""
+        with self._evaluation_lock:
+            self._evaluate(start_time, end_time, enroll=track_id)
+
+    def _evaluate(self, start_time, end_time, enroll=None):
         with self._state_lock:
             snapshots = self._snapshot(start_time, end_time)
         totals = defaultdict(float)
         weights = defaultdict(int)
         identities = {}
-        profile_updates = []
+        conflicts = set()
+        voice_id = voice_buffer = None
+        update = None
         use_voiceprint = start_time is not None and end_time is not None
         for audio, start, tracks, profiles in snapshots:
-            scores, updates, embedding = self._score_span(audio, start, tracks, profiles, use_voiceprint)
-            for tid, (score, weight) in scores.items():
+            scores, matched, embedding, eligible = self._score_span(
+                audio, start, tracks, profiles, use_voiceprint, enroll
+            )
+            for tid, (score, weight, conflict) in scores.items():
+                if conflict:
+                    conflicts.add(tid)
                 identities[tid] = tracks[tid][0]
                 totals[tid] += score * weight
                 weights[tid] += weight
-            profile_updates.extend((tid, embedding) for tid in updates)
+            # Never attribute a single identity or learn across an audio gap.
+            if len(snapshots) == 1:
+                voice_id = matched
+                if matched is not None:
+                    voice_buffer = tracks[matched][0]
+                if enroll is not None and eligible == enroll:
+                    update = embedding
 
         with self._state_lock:
             live = {tid: totals[tid] / weights[tid] if weights[tid] else 0.0
                     for tid, buffer in identities.items() if self.video_buffer.get(tid) is buffer}
-            for tid, embedding in profile_updates:
-                if tid in live:
-                    self._update_voice_profile_ema(tid, embedding)
-        return live
+            if voice_id is not None and self.video_buffer.get(voice_id) is not voice_buffer:
+                voice_id = None
+            if update is not None and enroll in live:
+                self._update_voice_profile_ema(enroll, update)
+        if conflicts:
+            live = _VisibleScores(live, conflicts)
+        return live, voice_id
 
-    def _score_span(self, audio, start, tracks, profiles, use_voiceprint):
-        embedding = None
-        if use_voiceprint:
-            embedding = self._extract_current_voice_embedding(
-                audio, start, start + len(audio) / self.audio_sample_rate
-            )
-        scores, skipped, matched = self._try_fast_voiceprint_match(embedding, profiles, tracks)
-        updates = []
-        if matched is not None:
-            updates.append(matched)
-            # Offscreen voiceprint matches have audio evidence but no visible frames.
-            audio_frames = max(1, round(len(audio) * self.video_frame_rate / self.audio_sample_rate))
-            scores = {tid: (score, len(tracks[tid][1]) or audio_frames) for tid, score in scores.items()}
-        else:
-            features = self._preprocess_audio(audio)
-            audio_cache = {}
-            scores = {}
-            for tid, (_, frames) in tracks.items():
-                if not frames:
-                    continue
-                if tid in skipped:
-                    scores[tid] = (NON_MATCHED_TRACK_SCORE, len(frames))
-                    continue
-                score = self._score_track(features, frames, start, audio_cache)
-                if score is None:
-                    scores[tid] = (0.0, 0)
-                    continue
-                mean, weight = score
-                fused = self._fuse_voiceprint_score(mean, tid, embedding, profiles.get(tid))
-                scores[tid] = (fused, weight)
-                if embedding is not None and fused > ASD_CONFIRM_SPEAKING_THRESHOLD:
-                    updates.append(tid)
-
-        return scores, updates, embedding
+    def _score_span(self, audio, start, tracks, profiles, use_voiceprint, enroll):
+        duration = len(audio) / self.audio_sample_rate
+        embedding = self._extract_current_voice_embedding(
+            audio, start, start + duration
+        ) if use_voiceprint else None
+        if embedding is not None and not 0 < np.linalg.norm(embedding) < math.inf:
+            embedding = None
+        similarities = {} if embedding is None else {
+            tid: cosine_similarity(embedding, profile) for tid, profile in profiles.items()
+        }
+        matches = [tid for tid, sim in similarities.items() if sim > VOICEPRINT_FAST_MATCH_THRESHOLD]
+        matched = matches[0] if len(matches) == 1 else None
+        features = None
+        audio_cache = {}
+        scores = {}
+        eligible = None
+        positive_tracks = 0
+        can_enroll = enroll is not None and embedding is not None and len(matches) <= 1
+        for tid, (_, frames) in tracks.items():
+            if not frames:
+                continue
+            similarity = similarities.get(tid)
+            conflict = ((matched is not None and tid != matched)
+                        or (similarity is not None and similarity < VOICEPRINT_SIMILARITY_LOW))
+            if features is None:
+                features = self._preprocess_audio(audio)
+            score = self._score_track(features, frames, start, audio_cache)
+            if score is None:
+                scores[tid] = (0.0, 0, conflict)
+                continue
+            mean, weight = score
+            fused = self._fuse_voiceprint_score(mean, similarity, conflict=conflict)
+            if not math.isfinite(fused):
+                # An invalid competing AV result cannot establish a solo speaker.
+                can_enroll = False
+                continue
+            scores[tid] = (fused, weight, conflict)
+            # A competing mouth still counts even when voice evidence penalizes it.
+            if mean > 0:
+                positive_tracks += 1
+            if (tid == enroll and not conflict
+                    and min(mean, fused) > ASD_CONFIRM_SPEAKING_THRESHOLD
+                    and weight >= 0.8 * duration * self.video_frame_rate
+                    and (similarity is None or matched == tid)):
+                eligible = tid
+        if not can_enroll or positive_tracks != 1:
+            eligible = None
+        return scores, matched, embedding, eligible
 
     def reset(self):
         """重置检测器状态，清空所有缓冲区和档案。"""

@@ -2,6 +2,8 @@ export const TURN_SILENCE = 0.25;
 export const EVIDENCE_TIMEOUT = 0.85;
 const ENTRY_SCORE = 0.5;
 const STRONG_SCORE = 0.75;
+const CHALLENGER_MIN = 0.2;
+const SWITCH_LEAD = 0.5;
 const EXIT_CHECKS = 3;
 
 // All times use the media clock. Track objects identify a continuous face segment.
@@ -50,6 +52,7 @@ export class SpeakerHandoff {
   }
 
   select(scores, end = this.lastVoice) {
+    const first = this.lastCheck === -Infinity;
     this.expire(end);
     this.lastCheck = end;
     let winner = null;
@@ -61,9 +64,12 @@ export class SpeakerHandoff {
       }
     }
     const current = scores.get(this.primary);
-    const lead = score - (Number.isFinite(current) ? current : 0);
-    const qualifies = this.primary === null ? score >= ENTRY_SCORE : score > 0.2 && lead >= 0.5;
-    const strong = (this.primary === null ? score : lead) >= STRONG_SCORE;
+    const entering = this.primary === null;
+    // Allow for rounding at the lead boundary (e.g. 0.7 - 0.4).
+    const lead = score - (Number.isFinite(current) ? current : 0) + 1e-9;
+    const entry = first ? score > 0 : score >= ENTRY_SCORE;
+    const qualifies = entering ? entry : score > CHALLENGER_MIN && lead >= SWITCH_LEAD;
+    const strong = entering ? first || score >= STRONG_SCORE : lead >= STRONG_SCORE;
     if (qualifies && (strong || winner === this.pending)) {
       this.primary = winner;
       this.pending = null;
@@ -72,9 +78,11 @@ export class SpeakerHandoff {
     }
     this.pending = qualifies ? winner : null;
     const supported = Number.isFinite(current) && current > 0;
-    this.misses = this.primary !== null && !supported ? this.misses + 1 : 0;
+    this.misses = !entering && !supported ? this.misses + 1 : 0;
     if (this.misses >= EXIT_CHECKS) {
-      this.primary = this.pending = null;
+      // Only carry evidence that also qualifies for reentry.
+      this.primary = null;
+      if (score < ENTRY_SCORE) this.pending = null;
       this.misses = 0;
     }
   }

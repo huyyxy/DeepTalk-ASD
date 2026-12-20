@@ -12,6 +12,7 @@ import numpy as np
 from deeptalk_asd import AudioFrame, TurnState
 from deeptalk_asd.asd import ASD
 from deeptalk_asd.speaker_detector import lrasd_onnx
+from deeptalk_asd.speaker_recheck import SpeakerRecheck
 from deeptalk_asd.turn_detector.silero_vad_turn_detector import SileroVadTurnDetector
 from deeptalk_asd.turn_detector.vad.silero_vad import SileroVAD
 
@@ -80,16 +81,161 @@ class VideoTimingTests(unittest.TestCase):
         other.id = 8
         self.faces.detect.return_value = [other]
         self.asd.append_video(None, 11.0)
-        with patch.object(self.speaker, "_extract_current_voice_embedding", return_value=embedding):
+        with patch.object(self.speaker, "_extract_current_voice_embedding", return_value=embedding), patch.object(
+            self.speaker, "_score_track", return_value=(-0.25, 1)
+        ) as score:
             for end in (12.0, 14.0):
                 self.speaker.append_audio(np.zeros(32000, np.int16), end)
-                scores = self.speaker.evaluate(end - 2, end)
-                self.assertGreater(scores[7], 0)
+                scores, voice_id = self.asd.evaluate_with_identity(end - 2, end)
+                self.assertEqual(voice_id, 7)
+                self.assertNotIn(7, scores)
                 if end == 12.0:
-                    self.assertLess(scores[8], 0)
+                    score.assert_called_once()
+                    self.assertEqual(scores[8], -0.25)
+                self.assertNotIn(7, self.asd.evaluate(end - 2, end))
             self.speaker.append_audio(np.zeros(480, np.int16), 14.03)
             self.assertNotIn(7, self.speaker.voice_profiles)
             self.assertNotIn(7, self.speaker.evaluate(12.03, 14.03))
+
+    def _append_av_second(self, *profiles, start=0):
+        self.faces.detect.return_value = profiles
+        for i in range(25):
+            self.asd.append_video(None, start + i / 25)
+        self.speaker.append_audio(np.zeros(16000, np.int16), start + 1)
+
+    def test_voice_identity_never_overrides_negative_or_weak_av(self):
+        self._append_av_second(self.profile)
+        self.speaker.voice_profiles[7] = np.array([1., 0.])
+        with patch.object(self.speaker, "_extract_current_voice_embedding", return_value=np.array([.99, .01])), patch.object(
+            self.speaker, "_score_track"
+        ) as score:
+            for value in (-1, 0, 0.01):
+                score.return_value = (value, 24)
+                self.assertEqual(self.asd.evaluate_with_identity(0, 1), ({7: value}, 7))
+                self.asd.update_voice_profile(7, 0, 1)
+                np.testing.assert_array_equal(self.speaker.voice_profiles[7], [1., 0.])
+
+    def test_voice_conflict_limits_scores_and_blocks_enrollment(self):
+        self.faces.detect.return_value = [self.profile]
+        self.asd.append_video(None, 0)
+        other = copy(self.profile)
+        other.id = 8
+        self._append_av_second(other, start=1)
+        embedding = np.array([1., 0.])
+        with patch.object(self.speaker, "_extract_current_voice_embedding", return_value=embedding), patch.object(
+            self.speaker, "_score_track"
+        ) as score:
+            # Either the voice matches offscreen 7, or it conflicts with 8's own profile.
+            for tid, profile, expected_id in ((7, embedding, 7), (8, np.array([0., 1.]), None)):
+                self.speaker.voice_profiles = {tid: profile.copy()}
+                for raw in (0.6, 0.75, 1.2, 10.0):
+                    with self.subTest(profile=tid, raw=raw):
+                        score.return_value = (raw, 24)
+                        scores, voice_id = self.asd.evaluate_with_identity(1, 2)
+                        self.assertEqual(voice_id, expected_id)
+                        self.assertEqual(set(scores), {8})
+                        if raw < 0.75:
+                            self.assertGreater(scores[8], 0)
+                            self.assertLess(scores[8], 0.5)
+                        else:
+                            self.assertGreaterEqual(scores[8], 0.5)
+                            self.assertLess(scores[8], 0.75)
+                self.asd.update_voice_profile(8, 1, 2)
+                self.assertEqual(set(self.speaker.voice_profiles), {tid})
+                np.testing.assert_array_equal(self.speaker.voice_profiles[tid], profile)
+
+    def test_voice_conflict_requires_a_second_check_to_select_a_face(self):
+        self._append_av_second(self.profile)
+        self.speaker.voice_profiles[7] = np.array([1., 0.])
+        with patch.object(self.speaker, "voice_extractor") as extractor, patch.object(
+            self.speaker, "_score_track"
+        ) as score:
+            extractor.extract_from_samples.return_value = np.array([0., 1.])
+            # Only the 510 ms initial evaluation extracts a voiceprint. The next
+            # 360 ms AV window can confirm the same face or reject a one-off spike.
+            for initial, follow_up, expected in ((1.2, 0.6, 7), (1.2, -0.25, None), (0.4, 0.6, None)):
+                with self.subTest(initial=initial, follow_up=follow_up):
+                    extractor.reset_mock()
+                    score.side_effect = [(initial, 12), (follow_up, 8)]
+                    turn = Mock(turn_state=TurnState.TURN_CONFIRMED)
+                    turn.duration_seconds.return_value = 0.51
+                    policy = SpeakerRecheck()
+                    self.assertEqual(policy.update(self.asd, turn, 0.51), {})
+                    self.assertIsNone(policy.primary)
+                    turn.turn_state = TurnState.TURN_CONTINUE
+                    policy.update(self.asd, turn, 0.63)
+                    self.assertEqual(policy.primary, expected)
+                    extractor.extract_from_samples.assert_called_once()
+
+    def test_conflict_penalty_keeps_scores_ordered_with_custom_scale(self):
+        with patch.object(lrasd_onnx, "VOICEPRINT_REJECT_SCALE", 1.0):
+            values = [self.speaker._fuse_voiceprint_score(raw, 0.1, conflict=True)
+                      for raw in (0.6, 0.74, 0.75, 1.2, 2.0)]
+        self.assertTrue(all(a < b for a, b in zip(values, values[1:])))
+        self.assertLess(values[1], 0.5)
+        self.assertEqual(values[2], 0.5)
+        self.assertLess(values[-1], 0.75)
+
+    def test_invalid_voice_or_av_evidence_cannot_train_a_profile(self):
+        other = copy(self.profile)
+        other.id = 8
+        self._append_av_second(self.profile, other)
+        with patch.object(self.speaker, "_extract_current_voice_embedding") as voice, patch.object(
+            self.speaker, "_score_track"
+        ) as score:
+            for embedding, primary, secondary in [
+                ([0., 0.], 1.2, -1), ([np.nan, 0.], 1.2, -1),
+                ([1., 0.], np.inf, -1), ([1., 0.], 1.2, np.nan),
+            ]:
+                with self.subTest(embedding=embedding, primary=primary, secondary=secondary):
+                    voice.return_value = np.array(embedding)
+                    score.side_effect = [(primary, 24), (secondary, 24)]
+                    self.asd.update_voice_profile(7, 0, 1)
+                    self.assertFalse(self.speaker.voice_profiles)
+
+    def test_unique_voice_match_cannot_hide_a_competing_visible_speaker(self):
+        other = copy(self.profile)
+        other.id = 8
+        self._append_av_second(self.profile, other)
+        self.speaker.voice_profiles[7] = np.array([1., 0.])
+        embedding = np.array([.99, .1])
+        with patch.object(self.speaker, "_extract_current_voice_embedding", return_value=embedding), patch.object(
+            self.speaker, "_score_track"
+        ) as score:
+            score.side_effect = [(-0.25, 24), (1.2, 24)]
+            scores, voice_id = self.asd.evaluate_with_identity(0, 1)
+            self.assertEqual(voice_id, 7)
+            self.assertEqual(score.call_count, 2)
+            self.assertEqual(scores[7], -0.25)
+            self.assertGreaterEqual(scores[8], 0.5)
+            self.assertLess(scores[8], 0.75)
+
+            # A positive competing mouth blocks enrollment even if its fused score is zero.
+            score.side_effect = [(1.2, 24), (0.01, 24)]
+            with patch.object(lrasd_onnx, "VOICEPRINT_REJECT_SCALE", 0):
+                self.asd.update_voice_profile(7, 0, 1)
+            np.testing.assert_array_equal(self.speaker.voice_profiles[7], [1., 0.])
+            score.side_effect = [(1.2, 24), (-0.25, 24)]
+            self.asd.update_voice_profile(7, 0, 1)
+            self.assertGreater(self.speaker.voice_profiles[7][1], 0)
+
+    def test_enrollment_requires_unique_verified_target(self):
+        other = copy(self.profile)
+        other.id = 8
+        self._append_av_second(self.profile, other)
+        embedding = np.array([1., 0.])
+        with patch.object(self.speaker, "_extract_current_voice_embedding", return_value=embedding), patch.object(
+            self.speaker, "_score_track"
+        ) as score:
+            score.return_value = (1.2, 24)
+            self.asd.update_voice_profile(7, 0, 1)
+            self.assertFalse(self.speaker.voice_profiles)
+            score.side_effect = [(1.2, 24), (-1, 24)] * 3
+            self.asd.evaluate(0, 1)
+            self.asd.update_voice_profile(8, 0, 1)
+            self.assertFalse(self.speaker.voice_profiles)
+            self.asd.update_voice_profile(7, 0, 1)
+            self.assertEqual(list(self.speaker.voice_profiles), [7])
 
     def test_long_request_uses_retained_audio_and_visible_timestamps(self):
         self.faces.detect.return_value = [self.profile]

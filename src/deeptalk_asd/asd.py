@@ -149,6 +149,14 @@ class ASD(ASDInterface):
         """
         return self._speaker_detector.evaluate(start_time, end_time)
 
+    def evaluate_with_identity(self, start_time=None, end_time=None):
+        """返回 (画内候选得分, 唯一匹配的声纹 ID 或 None)，允许声音来自画外。"""
+        return self._speaker_detector.evaluate_with_identity(start_time, end_time)
+
+    def update_voice_profile(self, track_id, start_time, end_time):
+        """只对已经持续确认的单人区间复核并更新声纹。"""
+        self._speaker_detector.update_voice_profile(track_id, start_time, end_time)
+
     def reset(self):
         """重置系统状态"""
         with self._audio_lock:
