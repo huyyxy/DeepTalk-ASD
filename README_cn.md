@@ -1,5 +1,7 @@
 # DeepTalk-ASD
 
+[English](README.md) | **简体中文**
+
 [v0.3.4 发布说明与 SDK 迁移指南](docs/releases/v0.3.4.md)
 
 [![央视两位主播播报新闻，绿框随接话切换。](assets/cctv-speaker-handoff.gif)](assets/cctv-speaker-handoff.mp4)

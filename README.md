@@ -1,5 +1,7 @@
 # DeepTalk-ASD
 
+**English** | [简体中文](README_cn.md)
+
 [v0.3.4 release notes and SDK migration guide (Chinese)](docs/releases/v0.3.4.md)
 
 [![Two CCTV news anchors take turns speaking. The green box follows the active speaker.](assets/cctv-speaker-handoff.gif)](assets/cctv-speaker-handoff.mp4)
