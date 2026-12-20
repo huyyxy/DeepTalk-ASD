@@ -19,7 +19,7 @@ DeepTalk-ASD 基于 [LR-ASD](https://github.com/Junhua-Liao/LR-ASD)，通过对�
     - **FaceDetector**: 提供人脸检测与追踪（当前主流支持 InspireFace）。
     - **TurnDetector**: 音频 VAD 与轮次管理（集成 Silero VAD）。
     - **SpeakerDetector**: 核心决策层，执行音视频特征提取、融合决策及声纹比对（基于 LR-ASD ONNX）。
-- **模型自动管理**: 首次使用时自动下载模型；支持离线模式和自定义缓存目录。
+- **模型自动管理**: PyPI 安装包内置六个默认模型，支持离线模式和自定义缓存目录。
 
 ## 系统架构
 
@@ -48,7 +48,7 @@ pip install deeptalk-asd
 
 ### 2. 零配置使用
 
-首次使用时**自动下载**所需模型（约 46 MB），无需手动配置：
+PyPI 安装包内置六个默认模型，首次运行时会校验并写入本地缓存，离线也可启动。
 
 ```python
 from deeptalk_asd import ASDDetectorFactory
@@ -56,7 +56,7 @@ from deeptalk_asd import ASDDetectorFactory
 asd = ASDDetectorFactory().create()
 ```
 
-通过 pip 安装后，如需离线使用，可在联网时将六个默认模型下载到本地缓存。
+也可以在启动检测器之前先填充缓存。
 
 ```bash
 deeptalk-asd download-models
@@ -99,9 +99,9 @@ Python 和浏览器 Demo 在确认语音后每 120 毫秒复核最近 360 毫秒
 
 ## 模型管理
 
-### 自动下载（默认）
+### 模型缓存
 
-模型文件在首次使用时自动下载到 `~/.cache/deeptalk_asd/`，后续运行直接从缓存加载。
+模型管理器先检查 `~/.cache/deeptalk_asd/`，再读取包内模型。源码安装缺少模型时，联网模式会自动下载。
 
 | 模型 | 大小 | 说明 |
 | :--- | ---: | :--- |
@@ -127,7 +127,7 @@ python3 -m deeptalk_asd info
 
 ### 离线模式
 
-设置 `DEEPTALK_ASD_OFFLINE=1` 可禁止所有网络请求，模型需提前下载好：
+设置 `DEEPTALK_ASD_OFFLINE=1` 可禁止所有网络请求，所需模型须已内置或缓存。
 
 ```bash
 export DEEPTALK_ASD_OFFLINE=1
@@ -141,7 +141,7 @@ export DEEPTALK_ASD_CACHE_DIR=/path/to/models
 | `DEEPTALK_ASD_OFFLINE` | _未设置_ | 设为 `1` 启用离线模式，禁止网络下载 |
 | `DEEPTALK_ASD_CACHE_DIR` | `~/.cache/deeptalk_asd/` | 自定义模型缓存目录 |
 
-InspireFace 优先使用显式传入的资源文件，其次检查 `INSPIREFACE_RESOURCE_PATH`。从源码运行时还会检查仓库中的 `weights/Pikachu`。如果没有找到资源，模型管理器会查找缓存，并在允许联网时下载。
+InspireFace 优先使用显式传入的资源文件，其次检查 `INSPIREFACE_RESOURCE_PATH`。从源码运行时还会检查仓库中的 `weights/Pikachu`。如果没有找到资源，模型管理器会依次检查缓存和包内模型，仍缺失时才尝试联网下载。
 
 ## 从源码导出 LR-ASD 模型
 

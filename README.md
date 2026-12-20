@@ -19,7 +19,7 @@ DeepTalk-ASD uses [LR-ASD](https://github.com/Junhua-Liao/LR-ASD) to identify th
     - **FaceDetector**: Provides face detection and tracking (currently supports InspireFace).
     - **TurnDetector**: Audio VAD and turn management (integrates Silero VAD).
     - **SpeakerDetector**: Core decision layer performing audio-visual feature extraction, fusion decision, and speaker comparison (based on LR-ASD ONNX).
-- **Auto Model Management**: Models are automatically downloaded on first use; supports offline mode and custom cache directories.
+- **Auto Model Management**: PyPI wheels bundle the six default models and support offline use and custom cache directories.
 
 ## System Architecture
 
@@ -46,7 +46,7 @@ pip install deeptalk-asd
 
 ### 2. Zero-Configuration Usage
 
-Models are **automatically downloaded** on first use (~46 MB total). No manual setup required:
+The PyPI wheel includes all six default models. The first run verifies and caches them locally, even offline.
 
 ```python
 from deeptalk_asd import ASDDetectorFactory
@@ -54,7 +54,7 @@ from deeptalk_asd import ASDDetectorFactory
 asd = ASDDetectorFactory().create()
 ```
 
-To prepare for offline use after installing with pip, download the six default models into the local cache while online.
+Optionally populate the cache before starting the detector.
 
 ```bash
 deeptalk-asd download-models
@@ -97,9 +97,9 @@ Short pauses retain the primary and break consecutive counts. After 250 ms of si
 
 ## Model Management
 
-### Auto-Download (Default)
+### Model cache
 
-Models are downloaded to `~/.cache/deeptalk_asd/` on first use. Subsequent runs load from cache instantly.
+The manager checks `~/.cache/deeptalk_asd/`, then bundled files. Missing models in source installations are downloaded when online.
 
 | Model | Size | Description |
 | :--- | ---: | :--- |
@@ -125,7 +125,7 @@ python3 -m deeptalk_asd info
 
 ### Offline Mode
 
-Set `DEEPTALK_ASD_OFFLINE=1` to disable all network requests. Models must be pre-downloaded:
+Set `DEEPTALK_ASD_OFFLINE=1` to disable all network requests. Models must be bundled or cached.
 
 ```bash
 export DEEPTALK_ASD_OFFLINE=1
@@ -139,7 +139,7 @@ export DEEPTALK_ASD_CACHE_DIR=/path/to/models
 | `DEEPTALK_ASD_OFFLINE` | _(unset)_ | Set to `1` to enable offline mode |
 | `DEEPTALK_ASD_CACHE_DIR` | `~/.cache/deeptalk_asd/` | Custom model cache directory |
 
-InspireFace first uses an explicitly supplied resource file, then checks `INSPIREFACE_RESOURCE_PATH`. A source checkout also checks `weights/Pikachu` in the repository. If the resource is still missing, the model manager checks the cache and downloads it when online.
+InspireFace first uses an explicitly supplied resource file, then checks `INSPIREFACE_RESOURCE_PATH`. A source checkout also checks `weights/Pikachu` in the repository. If the resource is still missing, the model manager checks the cache and bundled models before attempting a download.
 
 ## Export LR-ASD models from source
 

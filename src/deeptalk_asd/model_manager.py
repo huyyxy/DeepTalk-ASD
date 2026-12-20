@@ -14,6 +14,7 @@ import urllib.request
 from contextlib import nullcontext
 from pathlib import Path
 
+BUNDLED_MODELS = Path(__file__).resolve().parent / "bundled_models"
 MODEL_BASE = (
     "https://huggingface.co/huyyxy/DeepTalk-ASD/resolve/"
     "d503621d075b63d9fa8cc5d4a3ba59ce51bd7905/v0.3.0"
@@ -123,7 +124,7 @@ def _verify_hash(file_path: Path, expected_sha256: str) -> bool:
 
 
 def ensure_model(name: str, cache_dir: Path = None) -> Path:
-    """确保模型文件存在。联网模式下不存在则自动下载；离线模式下不存在则抛异常。
+    """确保模型文件存在。依次使用缓存、包内模型和在线下载。
 
     Args:
         name: 模型注册表中的名称
@@ -147,8 +148,8 @@ def ensure_model(name: str, cache_dir: Path = None) -> Path:
     if local_path.exists() and _verify_hash(local_path, model_info.get("sha256")):
         return local_path
 
-    # ── 离线模式：不下载，直接报错并打印指引 ──
-    if is_offline_mode():
+    bundled = BUNDLED_MODELS / name
+    if is_offline_mode() and not bundled.is_file():
         raise FileNotFoundError(
             f"\n{'='*60}\n"
             f"[DeepTalk-ASD] 离线模式下未找到模型: {name}\n"
@@ -169,21 +170,25 @@ def ensure_model(name: str, cache_dir: Path = None) -> Path:
     try:
         with tempfile.NamedTemporaryFile(dir=cache_dir, prefix=f".{name}.", suffix=".part", delete=False) as dest:
             temporary = Path(dest.name)
-            with urllib.request.urlopen(model_info["url"], timeout=60) as response:
-                try:
-                    from tqdm import tqdm
-                except ImportError:
-                    stream = nullcontext(response)
-                else:
-                    length = response.headers.get("Content-Length")
-                    stream = tqdm.wrapattr(response, "read", desc=name, total=int(length) if length else None)
-                with stream as reader:
-                    shutil.copyfileobj(reader, dest)
+            if bundled.is_file():
+                with bundled.open("rb") as source:
+                    shutil.copyfileobj(source, dest)
+            else:
+                with urllib.request.urlopen(model_info["url"], timeout=60) as response:
+                    try:
+                        from tqdm import tqdm
+                    except ImportError:
+                        stream = nullcontext(response)
+                    else:
+                        length = response.headers.get("Content-Length")
+                        stream = tqdm.wrapattr(response, "read", desc=name, total=int(length) if length else None)
+                    with stream as reader:
+                        shutil.copyfileobj(reader, dest)
         if not _verify_hash(temporary, model_info["sha256"]):
             raise ValueError("SHA-256 mismatch")
         temporary.replace(local_path)
     except (OSError, ValueError) as error:
-        raise RuntimeError(f"下载 {name} 失败 ({model_info['url']}): {error}") from error
+        raise RuntimeError(f"准备模型 {name} 失败 ({model_info['url']}): {error}") from error
     finally:
         if temporary is not None:
             temporary.unlink(missing_ok=True)

@@ -35,3 +35,5 @@ where = ["src"]
 [project.scripts]
 deeptalk-asd = "deeptalk_asd.__main__:main"
 
+[tool.setuptools.package-data]
+deeptalk_asd = ["bundled_models/*.onnx", "bundled_models/Pikachu"]
