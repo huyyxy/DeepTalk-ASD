@@ -42,12 +42,6 @@ class ASDDetectorFactory:
         """
         self.kwargs = kwargs
 
-    def _resolve_face_detector_config(self, face_config: dict) -> dict:
-        """解析人脸检测器配置，自动补充默认模型目录"""
-        config = dict(face_config)
-        # model_dir 可选；未设置时 InspireFaceDetector 内部自动解析
-        return config
-
     def _resolve_turn_detector_config(self, turn_config: dict) -> dict:
         """解析轮次检测器配置，自动补充默认模型目录"""
         config = dict(turn_config)
@@ -77,9 +71,7 @@ class ASDDetectorFactory:
         """
         try:
             # 1. 创建 FaceDetector
-            face_config = self._resolve_face_detector_config(
-                self.kwargs.get('face_detector', _DEFAULT_FACE_DETECTOR)
-            )
+            face_config = dict(self.kwargs.get('face_detector', _DEFAULT_FACE_DETECTOR))
             face_type = face_config.pop('type', None)
             if face_type is None:
                 logger.error("face_detector 配置缺少 'type' 字段")

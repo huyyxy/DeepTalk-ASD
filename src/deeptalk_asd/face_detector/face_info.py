@@ -3,12 +3,11 @@
 作者: William Hu
 邮箱: huyiyang@tiwater.com
 创建日期: 2025-05-25
-版本: 0.1
 
 描述:
     定义人脸检测结果的数据类，用于结构化表示检测到的人脸属性信息。
 """
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Optional
 
 import numpy as np
@@ -39,7 +38,7 @@ class FaceProfile:
     包含人脸的位置、姿态、属性（性别、年龄、表情）、
     图像质量评分、最佳人脸图像及其嵌入向量，以及出现时间等信息。
     """
-    id: int  # 会根据face embedding回溯到一开始相似的track_id，能在异常情况下确保track_id的不变
+    id: int  # 人脸特征匹配成功时复用历史 ID
     track_id: int  # 人脸检测算法直接返回的track_id
     face_continue_frame: int
     face_rectangle: FaceRectangle

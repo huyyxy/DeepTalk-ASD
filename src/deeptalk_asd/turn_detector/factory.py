@@ -1,35 +1,28 @@
+import traceback
+from typing import Optional
+
 from ..deeptalk_logger import DeepTalkLogger
 from .interface import TurnDetectorInterface
-import traceback
-import sys
-import os
 
 
 logger = DeepTalkLogger(__name__)
 
+
 class TurnDetectorFactory:
     def __init__(self, type: str, **kwargs):
-        """
-        使用指定的 类型创建 图像质量 实例。
-        
-        :param type: 'LR-ASD-ONNX' 等可选的 活跃说话人模型 类型。
-        """
+        """配置语音轮次检测器，支持 silero-vad。"""
         self.type = type
         self.kwargs = kwargs
 
-    def turn_detector(self)-> TurnDetectorInterface:
-        """
-        根据 type 获得图像检测器，。
-        
-        :return: SpeakerDetectorInterface 实例
-        """
+    def turn_detector(self) -> Optional[TurnDetectorInterface]:
+        """创建语音轮次检测器。类型不支持或初始化失败时返回 None。"""
         try:
             if self.type == 'silero-vad':
                 from .silero_vad_turn_detector import SileroVadTurnDetector
                 detector = SileroVadTurnDetector(**self.kwargs)
                 logger.info("use Silero VAD turn detector")
                 return detector
-        except Exception as e:
+        except Exception:
             traceback.print_exc()
         return None
 

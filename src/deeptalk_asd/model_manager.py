@@ -206,7 +206,7 @@ def print_model_info(cache_dir: Path = None):
     if cache_dir is None:
         cache_dir = get_model_cache_dir()
 
-    print(f"[DeepTalk-ASD] Model Info")
+    print("[DeepTalk-ASD] Model Info")
     print(f"  Cache directory : {cache_dir}")
     print(f"  Offline mode    : {'ON' if is_offline_mode() else 'OFF'}")
     print()

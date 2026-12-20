@@ -57,10 +57,8 @@ class SpeakerRecheck:
         self.pending = candidate
         self.misses = self.misses + 1 if self.primary is not None and current <= 0 else 0
         if self.misses >= EXIT_CHECKS:
-            # Only carry evidence that also qualifies for reentry.
-            self.primary = None
-            if score < ENTRY_SCORE:
-                self.pending = None
+            # A challenger at 0.50 or above already won against a nonpositive score.
+            self.primary = self.pending = None
             self.misses = 0
 
     def update(self, asd, utterance, end):

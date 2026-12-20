@@ -61,7 +61,7 @@ class ASD(ASDInterface):
 
     def append_video(self, video_frame: VideoFrame, create_time: float = None) -> List[FaceProfile]:
         """
-        添加视频帧，视频帧率缺省为25
+        添加视频帧
 
         流程:
             1. 使用 FaceDetector 检测视频帧中的人脸
@@ -136,16 +136,12 @@ class ASD(ASDInterface):
         return utterance
 
     def evaluate(self, start_time: float = None, end_time: float = None):
-        """
-        评估当前活动说话者
+        """返回指定区间内画面中各候选人的得分，格式为 {track_id: score}。
 
-        参数:
-            start_time: 评估起始时间（time.perf_counter 时间戳），可选
-            end_time: 评估结束时间（time.perf_counter 时间戳），可选
-
-        返回:
-            最新时间点的活动说话者的 track_id 和置信度得分
-            格式: {track_id: score, ...}
+        时间以秒为单位，与输入音视频使用同一时钟。省略起止时间时使用
+        整个缓冲区。LR-ASD 仅处理与缓冲区重叠的部分，跨音频缺口时
+        分段推理并按有效帧数加权。没有可评分的人脸时返回空字典。
+        得分不是概率。此调用不更新声纹档案。
         """
         return self._speaker_detector.evaluate(start_time, end_time)
 

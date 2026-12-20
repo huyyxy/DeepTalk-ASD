@@ -1,6 +1,6 @@
 
 
-from typing import Iterable, List, Union
+from typing import List
 from ..audio_frame import AudioFrame
 import numpy as np
 from enum import IntEnum, auto, unique

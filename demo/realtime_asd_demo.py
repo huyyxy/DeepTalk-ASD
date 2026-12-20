@@ -20,11 +20,9 @@ realtime_asd_demo.py
 """
 
 import os
-import sys
 import time
 import argparse
 import threading
-import struct
 import traceback
 
 import cv2
@@ -329,7 +327,7 @@ def create_asd(args):
     if args.voiceprint_model_name:
         speaker_detector_config["voiceprint_model_name"] = args.voiceprint_model_name
 
-    print(f"[ASD] 创建 ASD 实例...")
+    print("[ASD] 创建 ASD 实例...")
     print(f"  人脸检测器: {face_detector_config}")
     print(f"  轮次检测器: {turn_detector_config}")
     print(f"  说话者检测器: {speaker_detector_config}")

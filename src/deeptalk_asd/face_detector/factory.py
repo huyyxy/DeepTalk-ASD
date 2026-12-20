@@ -1,33 +1,28 @@
+import traceback
+from typing import Optional
+
 from ..deeptalk_logger import DeepTalkLogger
 from .interface import FaceDetectorInterface
-import traceback
 
 
 logger = DeepTalkLogger(__name__)
 
+
 class FaceDetectorFactory:
     def __init__(self, type: str, **kwargs):
-        """
-        使用指定的 类型创建 图像质量 实例。
-        
-        :param type: 'inspireface' 等可选的人脸检测模型 类型。
-        """
+        """配置人脸检测器，支持 inspireface。"""
         self.type = type
         self.kwargs = kwargs
 
-    def face_detector(self)-> FaceDetectorInterface:
-        """
-        根据 type 获得图像检测器，。
-        
-        :return: FaceDetectorInterface 实例
-        """
+    def face_detector(self) -> Optional[FaceDetectorInterface]:
+        """创建人脸检测器。类型不支持或初始化失败时返回 None。"""
         try:
             if self.type == 'inspireface':
                 from .inspireface_detector import InspireFaceDetector
                 detector = InspireFaceDetector(**self.kwargs)
                 logger.info("use inspireface model")
                 return detector
-        except Exception as e:
+        except Exception:
             traceback.print_exc()
         return None
 

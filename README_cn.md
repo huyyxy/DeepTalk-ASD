@@ -4,15 +4,10 @@
 
 央视新闻测试片段 · 绿框标出当前说话人。 [播放有声视频](assets/cctv-speaker-handoff.mp4)
 
-[LR-ASD](https://github.com/Junhua-Liao/LR-ASD) 是 SOTA 的活跃说话者检测模型。本项目在 LR-ASD 的基础上，提供了一个**全流程 ONNX 化、集成声纹识别、支持实时处理**的工业级 ASD 系统，无需依赖庞大的 PyTorch/GPU 环境即可在 CPU 上高效运行。
-
----
-
-DeepTalk-ASD 是一个高效的活跃说话者检测 (Active Speaker Detection, ASD) 系统。它通过融合音频、视频特征以及声纹信息，实时判定视频画面中哪个人脸正在说话。
+DeepTalk-ASD 基于 [LR-ASD](https://github.com/Junhua-Liao/LR-ASD)，通过对齐音频和嘴部动作判断画面中谁在说话。Python 支持实时摄像头、视频文件和声纹辅助判断。浏览器示例使用本地摄像头和麦克风。
 
 ## 核心特性
 
-- **多模态融合**: 深度结合人脸检测、语音轮次检测 (VAD)、音视频 ASD 模型以及**声纹特征 (Speaker Embedding)**。
 - **声纹与画内发言分开判断**。LR-ASD 为区间内每张可见人脸计算视听分。声纹唯一匹配到别人，或与本人的档案相似度低于 0.30 时，系统会降低正分。原始视听分达到 0.75 的候选人仍可通过连续两次复核入选，首次入选时单次冲突不会直接亮框。
     - `asd.evaluate(start, end)` 只返回画内候选得分，不写入声纹。用 `scores, voice_id = asd.evaluate_with_identity(start, end)` 另取唯一匹配的人脸 ID，未唯一匹配时为 `None`。声纹按 `FaceProfile.id` 保存。默认人脸离开画面超过 5 秒后，检测器就会清除对应声纹，即使之后人脸识别恢复了原 ID。详见[声纹档案的生命周期](docs/voice-profile-lifecycle.md)。
     - 两个 Python Demo 在轮次结束时，对近期稳定的单人片段调用 `asd.update_voice_profile(track_id, start, end)`。SDK 调用方也需显式执行这一步。建档要求声纹无冲突、仅目标的原始视听分为正、目标的原始分和融合分均超过 0.85，且有效帧覆盖率至少为 80%。
@@ -20,9 +15,7 @@ DeepTalk-ASD 是一个高效的活跃说话者检测 (Active Speaker Detection, 
     - **FaceDetector**: 提供人脸检测与追踪（当前主流支持 InspireFace）。
     - **TurnDetector**: 音频 VAD 与轮次管理（集成 Silero VAD）。
     - **SpeakerDetector**: 核心决策层，执行音视频特征提取、融合决策及声纹比对（基于 LR-ASD ONNX）。
-- **高性能**: 全链路 ONNX 推理，针对 CPU 优化，支持在移动端或普通笔记本上实时运行。
 - **模型自动管理**: 首次使用时自动下载模型；支持离线模式和自定义缓存目录。
-- **多场景 Demo**: 提供实时摄像头、视频文件、声纹提取及 pVAD 等多个演示方案。
 
 ## 系统架构
 
@@ -30,7 +23,7 @@ DeepTalk-ASD 是一个高效的活跃说话者检测 (Active Speaker Detection, 
 
 系统由三个主要子组件协同工作：
 1. **人脸检测 (FaceDetector)**: 在每一帧视频中定位并追踪人脸（Track）。
-2. **轮次检测 (TurnDetector)**: 判断当前音频流是否包含语音段及其生命周期（START, CONTINUE, END）。
+2. **轮次检测 (TurnDetector)**: 判断当前音频流是否包含语音段及其生命周期，包括语音确认、短暂停顿、结束与拒绝。
 3. **说话者检测 (SpeakerDetector)**: 
     - 提取音频 MFCC 特征与 112x112 嘴部灰度图。
     - 结合 **Sherpa-ONNX** 提取声纹特征（Voiceprint）。
@@ -42,6 +35,8 @@ DeepTalk-ASD 是一个高效的活跃说话者检测 (Active Speaker Detection, 
 [浏览器实时检测](web/README.md)使用摄像头和麦克风，在本地用 Silero 检测语音。发言期间，每 120 毫秒用 LR-ASD 复核最近 360 毫秒的声音和嘴部动作。主说话人显示绿框，其余人脸显示红框。
 
 ### 1. 安装
+
+使用已发布的 Python 包：
 
 ```bash
 pip install deeptalk-asd
@@ -65,9 +60,10 @@ deeptalk-asd download-models
 
 ### 3. 运行 Demos
 
-从源码运行示例前，在仓库根目录下载六个默认模型到 `weights/`。0.3.3 使用固定的 [Hugging Face 模型快照](https://huggingface.co/huyyxy/DeepTalk-ASD/tree/d503621d075b63d9fa8cc5d4a3ba59ce51bd7905/v0.3.0)。脚本只需要 Python 3.9 或以上版本，已有文件通过 SHA-256 校验后会跳过。
+在仓库根目录安装当前源码，确保示例使用本地版本的评分和声纹接口。再下载六个默认模型到 `weights/`。0.3.3 使用固定的 [Hugging Face 模型快照](https://huggingface.co/huyyxy/DeepTalk-ASD/tree/d503621d075b63d9fa8cc5d4a3ba59ce51bd7905/v0.3.0)。脚本只需要 Python 3.9 或以上版本，已有文件通过 SHA-256 校验后会跳过。
 
 ```bash
+python3 -m pip install -e .
 python3 weights/download.py
 ```
 
@@ -77,7 +73,7 @@ python3 weights/download.py
 
 *   **实时摄像头演示** (推荐首选):
     ```bash
-    pip install ".[realtime]"
+    python3 -m pip install -e ".[realtime]"
     python3 demo/realtime_asd_demo.py
     ```
 *   **视频文件离线处理**:
@@ -140,8 +136,6 @@ export DEEPTALK_ASD_CACHE_DIR=/path/to/models
 | :--- | :--- | :--- |
 | `DEEPTALK_ASD_OFFLINE` | _未设置_ | 设为 `1` 启用离线模式，禁止网络下载 |
 | `DEEPTALK_ASD_CACHE_DIR` | `~/.cache/deeptalk_asd/` | 自定义模型缓存目录 |
-
-声纹冲突时仍会执行视听推理，因此旧的 `LRASD_VOICEPRINT_SKIP_ASD_THRESHOLD` 和 `LRASD_NON_MATCHED_TRACK_SCORE` 不再生效。
 
 InspireFace 优先使用显式传入的资源文件，其次检查 `INSPIREFACE_RESOURCE_PATH`。从源码运行时还会检查仓库中的 `weights/Pikachu`。如果没有找到资源，模型管理器会查找缓存，并在允许联网时下载。
 

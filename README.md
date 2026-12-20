@@ -4,25 +4,18 @@
 
 CCTV news demo · Green marks the active speaker. [Watch with sound](assets/cctv-speaker-handoff.mp4)
 
-[LR-ASD](https://github.com/Junhua-Liao/LR-ASD) is a SOTA Active Speaker Detection (ASD) model. Building upon LR-ASD, this project provides an industrial-grade ASD system featuring **full-pipeline ONNX conversion, integrated speaker verification, and real-time processing support**. It runs efficiently on CPUs without relying on large PyTorch/GPU environments.
-
----
-
-DeepTalk-ASD is an efficient Active Speaker Detection (ASD) system. By fusing audio, video features, and speaker embeddings, it determines in real-time which face in a video frame is speaking.
+DeepTalk-ASD uses [LR-ASD](https://github.com/Junhua-Liao/LR-ASD) to identify the visible speaker by aligning audio with mouth movements. The Python demos support live cameras, video files and optional voiceprints. The browser demo uses a local camera and microphone.
 
 ## Key Features
 
-- **Multimodal Fusion**: Deeply integrates face detection, voice activity detection (VAD), audio-visual ASD models, and **Speaker Embeddings**.
 - **Voice identity and visible speech**. LR-ASD scores every visible face. A unique voice match to someone else or a similarity below 0.30 to the face's own profile reduces positive scores. Under a voice conflict, a raw audiovisual score of at least 0.75 can still qualify on a second check. With no current speaker, a single conflicting result cannot immediately select a face.
-    - `asd.evaluate(start, end)` returns only visible scores and leaves profiles unchanged. Use `scores, voice_id = asd.evaluate_with_identity(start, end)` for the uniquely matched face ID, or `None` without a unique match. Voiceprints are keyed by `FaceProfile.id`. By default, a voiceprint expires after more than five seconds out of view, even if face recognition later recovers the same ID.
+    - `asd.evaluate(start, end)` returns only visible scores and leaves profiles unchanged. Use `scores, voice_id = asd.evaluate_with_identity(start, end)` for the uniquely matched face ID, or `None` without a unique match. Voiceprints are keyed by `FaceProfile.id`. By default, a voiceprint expires after more than five seconds out of view, even if face recognition later recovers the same ID. See the [voice profile lifecycle](docs/voice-profile-lifecycle.md) (Chinese).
     - Both Python demos call `asd.update_voice_profile(track_id, start, end)` on a recent stable single-speaker interval at turn end. SDK callers must explicitly request this check too. By default, enrollment requires no voice conflict, only one positive raw audiovisual score, raw and fused scores above 0.85 for the target, and at least 80% frame coverage.
 - **Modular Design**: 
     - **FaceDetector**: Provides face detection and tracking (currently supports InspireFace).
     - **TurnDetector**: Audio VAD and turn management (integrates Silero VAD).
     - **SpeakerDetector**: Core decision layer performing audio-visual feature extraction, fusion decision, and speaker comparison (based on LR-ASD ONNX).
-- **High Performance**: Full-pipeline ONNX inference optimized for CPU, supporting real-time operation on mobile devices or standard laptops.
 - **Auto Model Management**: Models are automatically downloaded on first use; supports offline mode and custom cache directories.
-- **Multiple Scenarios**: Provides demos for real-time camera, video files, speaker embedding extraction, and pVAD.
 
 ## System Architecture
 
@@ -30,7 +23,7 @@ DeepTalk-ASD is an efficient Active Speaker Detection (ASD) system. By fusing au
 
 The system works through three main sub-components:
 1. **Face Detection (FaceDetector)**: Locates and tracks faces (Tracks) in each video frame.
-2. **Turn Detection (TurnDetector)**: Determines if the current audio stream contains speech segments and manages their lifecycle (START, CONTINUE, END).
+2. **Turn Detection (TurnDetector)**: Determines if the current audio stream contains speech segments and tracks confirmation, pauses, rejection and the end of each turn.
 3. **Speaker Detection (SpeakerDetector)**: 
     - Extracts audio MFCC features and 112x112 grayscale mouth images.
     - Uses **Sherpa-ONNX** to extract speaker embeddings (Voiceprint).
@@ -65,9 +58,10 @@ deeptalk-asd download-models
 
 ### 3. Running Demos
 
-Before running a demo from source, download the six default models into `weights/` from the repository root. Version 0.3.3 uses a pinned [Hugging Face snapshot](https://huggingface.co/huyyxy/DeepTalk-ASD/tree/d503621d075b63d9fa8cc5d4a3ba59ce51bd7905/v0.3.0). The script requires only Python 3.9+ and skips files that match their SHA-256 checksums.
+Install the checkout so the demos use the local scoring and voice profile APIs. Download the six default models into `weights/` from the repository root. Version 0.3.3 uses a pinned [Hugging Face snapshot](https://huggingface.co/huyyxy/DeepTalk-ASD/tree/d503621d075b63d9fa8cc5d4a3ba59ce51bd7905/v0.3.0). The script requires only Python 3.9+ and skips files that match their SHA-256 checksums.
 
 ```bash
+python3 -m pip install -e .
 python3 weights/download.py
 ```
 
@@ -77,7 +71,7 @@ Use `--model FILENAME` for an optional voice model or `--all` for all models and
 
 *   **Real-time Camera Demo** (Recommended first choice):
     ```bash
-    pip install ".[realtime]"
+    python3 -m pip install -e ".[realtime]"
     python3 demo/realtime_asd_demo.py
     ```
 *   **Offline Video File Processing**:
@@ -140,8 +134,6 @@ export DEEPTALK_ASD_CACHE_DIR=/path/to/models
 | :--- | :--- | :--- |
 | `DEEPTALK_ASD_OFFLINE` | _(unset)_ | Set to `1` to enable offline mode |
 | `DEEPTALK_ASD_CACHE_DIR` | `~/.cache/deeptalk_asd/` | Custom model cache directory |
-
-Voice conflicts no longer skip audiovisual inference. The old `LRASD_VOICEPRINT_SKIP_ASD_THRESHOLD` and `LRASD_NON_MATCHED_TRACK_SCORE` settings have no effect.
 
 InspireFace first uses an explicitly supplied resource file, then checks `INSPIREFACE_RESOURCE_PATH`. A source checkout also checks `weights/Pikachu` in the repository. If the resource is still missing, the model manager checks the cache and downloads it when online.
 

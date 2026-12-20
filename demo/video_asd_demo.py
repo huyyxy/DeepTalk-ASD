@@ -133,7 +133,7 @@ def create_asd(args):
     if args.voiceprint_model_name:
         speaker_detector_config["voiceprint_model_name"] = args.voiceprint_model_name
 
-    print(f"[ASD] 创建 ASD 实例...")
+    print("[ASD] 创建 ASD 实例...")
     print(f"  人脸检测器: {face_detector_config}")
     print(f"  轮次检测器: {turn_detector_config}")
     print(f"  说话者检测器: {speaker_detector_config}")
@@ -166,7 +166,7 @@ def main():
     asd = create_asd(args)
 
     # 2. 提取音频
-    print(f"[信息] 正在从视频中提取音频...")
+    print("[信息] 正在从视频中提取音频...")
     audio_data = extract_audio_from_video(args.input, AUDIO_SAMPLE_RATE)
 
     # 3. 打开视频
@@ -206,7 +206,7 @@ def main():
     frame_idx = 0
     process_start = time.perf_counter()
 
-    print(f"\n[信息] 开始处理视频...")
+    print("\n[信息] 开始处理视频...")
 
     try:
         while True:
@@ -280,7 +280,7 @@ def main():
             cv2.destroyAllWindows()
 
         # 使用 ffmpeg 将原视频的音频轨道合并到渲染后的视频中
-        print(f"\n[信息] 正在合并音频到输出视频...")
+        print("\n[信息] 正在合并音频到输出视频...")
         mux_cmd = [
             "ffmpeg", "-y",
             "-i", tmp_video_path,   # 渲染后的视频（无音频）
@@ -303,7 +303,7 @@ def main():
             stderr_text = mux_proc.stderr.decode("utf-8", errors="replace")
             print(f"[警告] 音频合并失败，输出视频可能没有声音:\n{stderr_text}")
         else:
-            print(f"[信息] 音频合并完成")
+            print("[信息] 音频合并完成")
 
         total_elapsed = time.perf_counter() - process_start
         print(f"\n[完成] 输出视频: {args.output}")

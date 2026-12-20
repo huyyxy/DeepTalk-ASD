@@ -3,7 +3,6 @@
 作者: William Hu
 邮箱: huyiyang@tiwater.com
 创建日期: 2025-05-25
-版本: 0.1
 
 描述:
     基于 InspireFace 的人脸检测器实现，作为 FaceDetectorInterface 的派生类。
@@ -43,8 +42,6 @@ def _resolve_inspireface_resource_path() -> str:
     return str(ensure_model("Pikachu"))
 
 
-INSPIREFACE_RESOURCE_PATH = None  # 延迟解析，在 __init__ 中调用
-
 WINDOWS_FACE_PROFILES_FRAMES = int(os.environ.get('WINDOWS_FACE_PROFILES_FRAMES', '2'))
 MIN_FRAMES_FOR_FACE_PRESENTATION = int(os.environ.get('MIN_FRAMES_FOR_FACE_PRESENTATION', '1'))
 REMOVE_STALE_FACE_INTERVAL_SECONDS = int(os.environ.get('REMOVE_STALE_FACE_INTERVAL_SECONDS', '60'))
@@ -54,7 +51,6 @@ TRACK_MODE_NUM_SMOOTH_CACHE_FRAME = int(os.environ.get('TRACK_MODE_NUM_SMOOTH_CA
 FILTER_MINIMUM_FACE_PIXEL_SIZE = int(os.environ.get('FILTER_MINIMUM_FACE_PIXEL_SIZE', '0'))
 TRACK_MODEL_DETECT_INTERVAL = int(os.environ.get('TRACK_MODEL_DETECT_INTERVAL', '15'))
 
-race_tags = ["Black", "Asian", "Latino/Hispanic", "Middle Eastern", "White"]
 gender_tags = ["Female", "Male"]
 age_bracket_tags = [
     "0-2 years old", "3-9 years old", "10-19 years old", "20-29 years old", "30-39 years old",
@@ -71,7 +67,7 @@ class InspireFaceDetector(FaceDetectorInterface):
         初始化 InspireFace 人脸检测器。
 
         参数:
-            model_dir: 模型资源目录路径，不传则自动解析（环境变量 > 本地 weights > 自动下载）。
+            model_dir: Pikachu 资源文件路径，不传则自动解析（环境变量 > 本地 weights > 自动下载）。
             kwargs: 其他可选参数，保留用于未来扩展。
         """
         super().__init__(**kwargs)
@@ -123,7 +119,7 @@ class InspireFaceDetector(FaceDetectorInterface):
             self._update_window_face_profiles(current_face_profiles, create_time)
             profiles: dict = self.face_profiles.get("profiles", {})
             return list(profiles.values())
-        except Exception as e:
+        except Exception:
             traceback.print_exc()
             return []
 
@@ -142,7 +138,6 @@ class InspireFaceDetector(FaceDetectorInterface):
 
         current_face_profiles = {"face_count": 0, "profiles": {}}
         for idx, face in enumerate(faces):
-            tracker_id = face.track_id
             x1, y1, x2, y2 = face.location
             width = x2 - x1
             height = y2 - y1
