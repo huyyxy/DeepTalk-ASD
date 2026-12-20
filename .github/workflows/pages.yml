@@ -2,12 +2,8 @@ name: Browser demo on GitHub Pages
 on:
   workflow_dispatch:
   push:
-    branches: [main]
-    paths:
-      - 'web/**'
-      - 'weights/download.py'
-      - 'src/deeptalk_asd/model_manager.py'
-      - '.github/workflows/pages.yml'
+    tags:
+      - 'v**'
 
 concurrency:
   group: pages

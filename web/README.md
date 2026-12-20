@@ -21,7 +21,10 @@ Open <http://localhost:8000/> in a browser that supports WebAssembly SIMD, Web W
 
 ## Deploy to GitHub Pages
 
-In the repository settings, go to **Pages → Build and deployment** and select **GitHub Actions** as the source. Pushing changes to the web app, its model downloader or manifest, or its deployment workflow to `main` triggers a deployment. To deploy manually, open **Actions → Browser demo on GitHub Pages** and click **Run workflow**. [Deployment workflow](../.github/workflows/pages.yml)
+In the repository settings, go to **Pages → Build and deployment** and select **GitHub Actions** as the source.
+
+- To deploy `main` manually, open **Actions → Browser demo on GitHub Pages → Run workflow**, select `main`, and click **Run workflow**. Branch pushes do not trigger deployment.
+- The [deployment workflow](../.github/workflows/pages.yml) runs automatically only when you push a tag starting with lowercase `v`, such as `v0.2.3`. It builds the tagged commit regardless of which files changed.
 
 The workflow fetches the three LR-ASD models, Silero VAD, and Pikachu from the pinned Hugging Face snapshot and runs the tests. The build copies the models and the Pikachu resource bundle into `web/dist`, which GitHub Pages publishes as a static site. The deployment summary includes the site URL.
 
