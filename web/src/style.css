@@ -1248,3 +1248,22 @@ h2 {
     animation: none;
   }
 }
+
+.mic-tip {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 0 0 14px;
+  padding: 8px 14px;
+  background: #fff;
+  border: 1px solid #e5e7eb;
+  border-radius: 10px;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.mic-tip-art {
+  flex: none;
+  width: 96px;
+  height: auto;
+}
